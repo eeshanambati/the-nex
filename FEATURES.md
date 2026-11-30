@@ -23,7 +23,7 @@ no line says "works here". Instead:
 | Binary AI (`bin_ai`) | ONNX model (5 small networks, 14 features) scores unsigned programs and libraries (anything starting with MZ or Mach-O) | quarantine ≥ 0.65; stop a new program ≥ 0.90 | CI; Windows 0/400 OS programs flagged (round 1) | `bin_ai.rs`, `ai_policy.rs`; parity + false-positive gate |
 | Command guard (`process_guard`, "LotL") | judges command lines of PowerShell, pwsh, cmd, wscript, cscript, mshta, certutil (Windows) and zsh, bash, sh, osascript, curl, python3 (macOS) | stop the process (weak single signs only alert) | CI, PC (round 1) | `process_guard.rs`; live check 7 |
 | AI on running programs | scores the program file of every new process | stop all its processes + quarantine its file at ≥ 0.90 | CI | `process_guard::scan_executable` |
-| Ransomware tripwire (`canary`) | two hidden decoy files in each Desktop and Documents; a change raises an alert, the decoy is rebuilt and the busiest writer is stopped | stop a process | CI (alert + rebuild only: live check 8 runs in dry run, so the stop is never live-checked) | `canary.rs`; live check 8 |
+| Ransomware tripwire (`canary`) | two hidden decoy files in each Desktop and Documents; a change raises an alert and the decoy is rebuilt; **since Round 2** the busiest writer is stopped only when two different decoys change within two minutes (one changed decoy, or one that cannot be read, is only reported) | stop a process | CI (alert + rebuild only: live check 8 runs in dry run, so the stop is never live-checked) | `canary.rs`; live check 8 |
 | Developer output: object files | `.o` / Mach-O object files are never scored | — | CI | `bin_ai.rs` tests |
 | Cloud placeholders (OneDrive) | online-only files are not opened (no download) | — | PC (round 1) | `engine::is_cloud_placeholder` |
 | Self-protection of data | data folder owned by Administrators/root; lists ignored if others can write them | — | CI (macOS), code (Windows) | `allowlist::read_protected`, installer |
@@ -42,22 +42,22 @@ no line says "works here". Instead:
 | Quick Scan | Downloads and Desktop | yes (quarantine) | CI, PC (round 1: 17 ms per signed program) | `engine::run_scan(Quick)` |
 | Full Scan | everywhere software can be installed or dropped | **report only** | CI, PC (round 1, fixed bug 2) | `run_scan(Full)` uses `report_only` |
 | Scheduled scan | Downloads and Desktop, daily or weekly | **report only** | CI (live check 13) | `schedule.rs` |
-| Check one file (drag onto the window, `--check-file`) | one file, every engine | never | CI (live check 11) | `check_file.rs`, `filecheck.rs` |
+| Check files (drag onto the window, `--check-file`) | up to 20 files per drop (30 s each, 120 s in all), each up to 256 MB, every engine; on the Exceptions page a drop offers to never scan that place instead; not available when opened as administrator | never | CI (live check 11) | `check_file.rs`, `filecheck.rs` |
 | Explain a verdict (`--scan-file`) | AI reasons for a file/folder/list | never | CI | daemon `scan_file` |
-| Startup programs check (`--list-startup`) | Run keys, Startup folders, scheduled tasks, services (Windows); launch agents/daemons (macOS); judges each | never | CI (live check 14) | `startup.rs` |
+| Startup programs check (`--list-startup`) | Run/RunOnce keys and Startup folders (Windows; services, scheduled tasks, policy Run, Winlogon and Active Setup are listed as "not checked yet"); LaunchDaemons, LaunchAgents and your crontab (macOS; Login Items not checked); judges each | never | CI (live check 14) | `startup.rs` |
 | Decoy check (`--rearm-canaries`, "Check and repair") | the decoys | rebuilds decoys | CI | `canary.rs` |
 
 ## 3. Responses
 
 | Response | When | Undo | Status |
 |---|---|---|---|
-| Alert (event + notification) | every detection above Low severity | — | CI (round 1 bug 3 fixed) |
+| Alert (event + notification) | every detection above Low severity, except findings of a Full or Scheduled scan: those are logged quietly with one summary alert per scan (none for a clean scheduled scan); at most 3 notifications per half second, then one "N more" | — | CI (round 1 bug 3 fixed) |
 | Quarantine (move to `Quarantine`, locked) | zip bomb, AI ≥ 0.65 on a file, list match | Restore (checks SHA-256 and the folder) | CI, PC (round 1) |
 | Stop a process | command guard (conclusive), AI ≥ 0.90 on a new program, list match, tripwire busiest writer | none (the program can be started again) | CI (command guard), code (tripwire) |
 | Dry run | everything above is only logged | switch off | CI (live check 10) |
 | Restore | person's choice | — | CI (live check 9) |
-| Always allow one exact file (SHA-256) | person's choice, needs administrator | `--disallow` | CI (live check 12) |
-| Never scan a folder or file | person's choice, needs administrator | `--scan-again` | CI |
+| Always allow one exact file (SHA-256) | person's choice, needs administrator; only for AI and zip-bomb detections (never a known-malware match, a command line or a decoy); up to 1000 files | `--disallow` | CI (live check 12) |
+| Never scan a folder or file | person's choice, needs administrator; up to 100 places; system, temporary and autostart folders are refused; the command guard and decoys elsewhere stay on | `--scan-again` | CI |
 | Delete from quarantine | person's choice, second click on the same file | **none** | CI |
 | Alert only for "weak" signs, programs running at start, system places, signed programs, restored files | built in | — | CI |
 
@@ -72,7 +72,9 @@ no line says "works here". Instead:
 | Event log | `logs\events.jsonl` (rotates at 50 MB, one old copy kept) | the service |
 | Scheduled scan state, seen findings | `schedule*.json` | the service |
 | Scan requests | `requests\` | **any local user may add a request** (by design; see round 1 review) |
-| Status | `status.json` | the service |
+| Status, scan reports, scan progress | `logs\status.json` (every 2 s, stale after 10 s), `logs\last_quick_scan.json`, `last_full_scan.json`, `last_scheduled_scan.json`, `scan_progress.json` | the service |
+| Engine log | `logs\thenex.log` (rotates at 10 MB, one old copy) | the service |
+| Trusted work folders (Round 2) | `trusted_folders.json` (up to 100; protected like the never-scan list) | an administrator |
 | Known-malware list | `known_bad.bin` (pinned by checksum at build) | nobody at run time |
 | App preferences (theme, look, session) | browser storage of the app window | the signed-in user |
 
@@ -103,7 +105,8 @@ All modes and options of the `--help` text: run as service (no arguments), `--in
 `--allow-type`), `--allow-event`, `--disallow`, `--allow-quarantined`, `--expect`, `--list-allowed`,
 `--never-scan`, `--never-scan-file`, `--scan-again`, `--list-never-scan`, `--help`; options
 `--dry-run`, `--watch-dir`, `--quarantine-dir`, `--log-file`, `--hash-list`. **Hidden** (not in
-`--help`): `--fresh-data` (installer only). Status: CI (daemon CLI tests, live checks).
+`--help`): `--fresh-data` (installer only), `--startup-dir <PATH>` (testing; lists one folder, only with `--list-startup`); `-h` and `/?` also show help. The data folder can be moved with `THENEX_DATA_DIR` (unprivileged runs only).
+Round 2 adds `--trust-folder <FOLDER>`, `--untrust-folder <FOLDER>` and `--list-work-folders`. Status: CI (daemon CLI tests, live checks).
 
 ## 7. Settings
 
@@ -112,7 +115,7 @@ All modes and options of the `--help` text: run as service (no arguments), `--in
 | Five engine switches | on | on/off | yes |
 | Dry run | **off** | on/off | yes |
 | Scheduled scan | off | off/daily/weekly | yes |
-| AI threshold | 0.65 | 0.50–0.99 (clamped) | **Hidden** (settings file only) |
+| AI threshold | 0.65 | fixed in code (`ai_policy` would clamp any value to 0.50–0.99, but no file, flag or setting sets it) | no |
 | Stop-a-program AI level | 0.90 | fixed | no |
 | Zip limits | ratio 100:1 above 16 MB, 5 GB, depth 3 (+2 for jars), 16 MB nested read | fixed | no |
 | AI size limit | 100 MB | fixed | no |
@@ -129,7 +132,7 @@ All modes and options of the `--help` text: run as service (no arguments), `--in
 | Desktop notifications for detections | CI (round 1 bug 3) |
 | Windows installer `TheNexSetup.exe` (NSIS): copies program to ProgramData, registers and starts service, tray, shortcuts; `--fresh-data` sets aside a data folder that was not ours | CI |
 | Windows uninstaller: removes service, program files, shortcuts; **keeps** quarantine and logs | CI |
-| macOS `.pkg`/`.dmg`, uninstall script (`--purge` **deletes the quarantine too**, see Phase 0 D2) | CI, mac only |
+| macOS `.pkg`/`.dmg`, uninstall script (Round 2: `--purge` keeps the Quarantine folder; a first install starts in look-only mode) | CI, mac only |
 | Unsigned installers: SmartScreen/Gatekeeper warn; Smart App Control blocks | known |
 
 ## 9. Accounts and sync (Supabase)
@@ -166,8 +169,54 @@ checklist. Status: Node tests for each (`test_bot`, `test_summary`, `test_report
 
 ## Things in the code that people should know about
 
-- Every protection acts by default (dry run off); nothing asks first.
+- Before Round 2 every protection acted by default (dry run off). Round 2: a first install starts in look-only mode, and a settings file that cannot be read means look-only.
 - The tripwire can stop a signed interpreter (python, node, powershell) that did not touch a decoy.
 - Libraries (.dll, .pyd, .node) are scored and moved like programs.
-- The macOS uninstaller's `--purge` and the Windows developer script's `-Purge` delete the quarantine.
+- Before Round 2 the macOS uninstaller's `--purge` and the Windows developer script's `-Purge` deleted the quarantine; they now keep it.
 - Any local user can queue scans through the request folder.
+
+## Corrections and additions from the independent critic (Phase 1)
+
+Two critics (engine, app) read the code against this file. Wrong lines above are corrected in
+place; what was missing is listed here.
+
+- **Scans:** Quick Scan goes 8 folders deep and stops at 50,000 files. Full Scan covers the system
+  drive only on Windows (macOS: /Applications, /Users, /Library, /opt, /usr/local and the temp
+  folders), 64 deep, at most 20 million files, and hashes only program, archive, script and
+  document types. From the app, Full Scan needs the background service.
+- **Scheduled scan:** waits 10 minutes after start, wake or switch-on; at most one start per
+  hour; runs on battery; a person's scan stops it once per period; findings already reported are
+  not logged again (`scheduled_seen.json`, up to 5000).
+- **Zip check verdicts:** ratio, size, nesting, overlapping entries, header mismatch, more than 10
+  million entries, nested size mismatch, malformed directory; gives up (lets the file through)
+  after 10 s; partial downloads (.crdownload, .part, .tmp) are skipped. "Archive" means any file
+  starting with `PK`, so .docx/.xlsx, .whl, .jar, .npz and PyTorch files are checked too.
+- **Binary AI without its model file:** scores with a built-in heuristic.
+- **Scan requests:** empty files `quick-scan`, `full-scan`, `cancel-scan` in `requests\`, read every
+  second. Any local user can start a scan or cancel one a person started. A Quick Scan can also
+  be started from another signed-in computer, the tray, the menu bar or the command line.
+- **Reloads:** settings and lists are reloaded every second without a restart; watched and decoy
+  folders are found again every 60 s. The top level of each Documents folder is watched too.
+- **Event types:** KNOWN_MALWARE, ZIP_BOMB, MALWARE_AI, MALWARE_AI_PROCESS, LOTL_SCRIPT,
+  RANSOMWARE_CANARY, RANSOMWARE_SUSPECT, INTEGRITY, NEVER_SCAN, WORK_FOLDER (Round 2), ALLOWLIST,
+  QUARANTINE_RESTORE, QUARANTINE_DELETE, QUICK_SCAN, FULL_SCAN, SCHEDULED_SCAN.
+- **Windows tray:** Open The Nex, Quick Scan (asks for administrator approval), Exit Tray; starts
+  from HKCU Run `TheNexTray` (the notifier from HKLM Run `TheNexNotifier`).
+- **macOS menu bar:** status and last-scan lines (15 s), Open, Quick Scan, Full Scan, Activity,
+  Quarantine, Settings, Quit; closing the window keeps the app in the menu bar; `thenex://` opens it.
+- **App pages:** five tabs (Home, Activity, Startup, AegisMesh, Settings). Activity has History
+  (severity tiles, search, a 7-day chart and by-type list, Report as safe, Always allow) and
+  Quarantine. Settings has General, Protection, Exceptions (trusted work folders, always-allowed
+  files, never-scan places), Decoy files, Computers (rename this one, remove another; remote
+  requests expire after 10 minutes and never raise an administrator prompt) and Look (theme,
+  preset wallpapers, an image URL or file up to 25 MB, dim 0–90 %, blur 0–24 px, opacity 85–100 %).
+  The Dry run switch and "What is switched on" live in Settings > Protection, not on Home.
+- **Report as safe:** copies the details without folder or account names and opens the website
+  form; the app itself sends nothing.
+- **Decoy check:** refused while the decoy engine is off; repair asks for administrator approval.
+- **Installers:** Windows CI checks files, service, Start-menu shortcut and uninstall entry; the
+  tray and `--fresh-data` are code only. `scripts/install_win.ps1` (developer install) skips the
+  installer's folder-ownership reset, shortcuts and uninstall entry.
+- **Website:** the report form sends kind, message, optional details, contact email and app
+  version to the Supabase `reports` table. **CI** also runs an EMBER2024 sample check and
+  publishes a GitHub Release with the installers for a `v*` tag (no in-app updater).

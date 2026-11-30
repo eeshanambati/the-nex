@@ -150,7 +150,7 @@ Read on `main` at 6268981. "Acts" means not in dry run. Paths are under `crates/
 
 | # | Mechanism | Exact code path | Condition | How a developer's work hits it |
 |---|---|---|---|---|
-| S1 | Command guard (Windows) | `process_guard::poll` → `inspect_command` → `match_lotl` → `respond_lotl` → `kill_if_still` | A process named powershell, pwsh, cmd, wscript, cscript, mshta or certutil whose command line holds a *conclusive* pattern: `-enc`/`-ec`/`-encodedcommand`, `downloadstring`, `frombase64string`, `certutil -urlcache`; **or two weak signs of different kinds** (`iex`/Invoke-Expression, `-w hidden`, `-ep bypass`); **or one weak sign plus any "payload" text**, which includes ordinary places: `\appdata\`, `\downloads\`, `\desktop\`, `\users\public\`, `%temp%`, `$env:temp`, and `http:`, `base64`, `get-content`, `-join`. Ended at once, no warning first. | `powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File …` (two weak signs) from any automation; a hidden-window script that lives on the Desktop or in AppData (weak sign + place); any tool that passes `-EncodedCommand`. JARVIS-style voice automation does exactly this. |
+| S1 | Command guard (Windows) | `process_guard::poll` → `inspect_command` → `match_lotl` → `respond_lotl` → `kill_if_still` | A process named powershell, pwsh, cmd, wscript, cscript, mshta or certutil whose command line holds a *conclusive* pattern: `-enc`/`-ec`/`-encodedcommand`, `downloadstring`, `frombase64string`, `certutil -urlcache`; **or two weak signs of different kinds** (`iex`/Invoke-Expression, `-w hidden`, `-ep bypass`); **or one weak sign plus any "payload" text**, which includes ordinary places: `\appdata\`, `\downloads\`, `\desktop\`, `\users\public\`, `%temp%`, `$env:temp`, and `http:`, `base64`, `get-content`, `-join`. Ended at once, no warning first. | `powershell -ep bypass -w hidden …` (two weak signs) from any automation; the spelled-out `-ExecutionPolicy Bypass` is *not* a sign (corrected after the critic), so `-ExecutionPolicy Bypass -WindowStyle Hidden -File …` is one weak sign and is stopped only with a payload word, such as a script path under `\Desktop\` or `\AppData\`; a hidden-window script that lives on the Desktop or in AppData (weak sign + place); any tool that passes `-EncodedCommand`. JARVIS-style voice automation does exactly this. |
 | S2 | Command guard at service start | same, first `poll` | On the first poll **every process already running** goes through `inspect_command`, not only new ones. | Restarting or upgrading the service ends long-running hidden PowerShell windows that match S1. |
 | S3 | Command guard (macOS) | `match_lotl_macos` | zsh, bash, sh, osascript, curl, python3 with `curl … \| sh`, `base64 -d`, `launchctl load`, `chmod +x /tmp/…`, osascript shell fetch. | Build and install scripts that pipe curl to sh; tools that decode base64. |
 | S4 | AI on running programs | `inspect_binary` → `scan_executable` → `ai_policy::decide` → `respond` → `kill_all_with_exe` | A process that started after protection started, program file not validly signed, not in a system folder, the never-scan list or The Nex's data, AI score ≥ 0.90. **Every** process running that file is ended and the file is quarantined. Applies anywhere on disk, not only watched folders. 0.65–0.90 only alerts. | Freshly built unsigned programs: PyInstaller one-file builds (a compressed payload appended = high entropy + appended data, what the model treats as packed), Rust/Unreal/Electron dev builds. README already lists developer output as a false-positive weakness. |
@@ -181,7 +181,7 @@ Every move goes through one function, `quarantine::quarantine_file`, which alrea
 | D6 | The Nex's own files | own decoys only, request folder cleanup, staging `.tmp` sweep, log rotation, Windows uninstaller (program files only; keeps ProgramData) | product files | OK. |
 
 Not found anywhere: a quarantine retention or auto-purge rule, an updater, a scheduled scan that
-acts (scheduled = report-only), code that edits startup entries (`startup.rs` only reads; its only
+acts (scheduled = report-only), code that edits anyone else's startup entries (it adds and removes only its own two Run values, `TheNexNotifier` and `TheNexTray`) (`startup.rs` only reads; its only
 child processes are read-only system queries).
 
 ### Ranking for "it keeps taking my Python project's files"
@@ -190,8 +190,96 @@ child processes are read-only system queries).
    unpacked .pyd/.dll in Temp and unsigned builds look like packed malware to the model.
 2. **S6 (tripwire)**: a Python program can be stopped even when signed, and it does not have to
    touch a decoy, only be the busiest writer at that moment.
-3. **S1/S2 (command guard)**: hidden-window PowerShell with a bypass flag or a Desktop/AppData path.
+3. **S1/S2 (command guard)**: hidden-window PowerShell with a second weak sign, or with a Desktop/AppData path, a URL or a registry path anywhere on its command line.
 4. Q3 only for unusual archives. No retention or updater cause exists.
 
 None of this could be checked against Aarav's real event log from here: these are the code paths
 that can do it, ranked by how well they fit a Python voice assistant.
+
+### What the independent critic added to Phase 0
+
+Three critics (processes, files, outside the engines) read the code against the tables above.
+Corrections already made in place: S1's example, the startup-entry sentence, ranking item 3.
+New ways The Nex could stop or move a developer's things:
+
+- **S1 payload words are searched in the whole command line, data included**: `hkcu:`, `hklm:`,
+  `https:`, `curl `, `iwr `, `irm `, `gc ` and more. `irm ` also matched inside "confirm ". A hidden
+  window that only writes a registry value or prints a URL could be ended.
+- **S3 ran on Windows too**: `python3.12.exe` matched the macOS Python rule, so a command line with
+  `b64decode` was ended. The macOS rules also stop `osascript ... with hidden answer` and
+  `do shell script` touching /tmp/.
+- **Never-scan and Always allow do not cover the command guard or the tripwire**, so a developer
+  who listed their project after a first incident was still stopped.
+- **S6 also fires when a decoy cannot be read** (held open by a backup or sync tool, permissions
+  changed), and on Windows "disk writes" are all I/O writes, network and pipes included: a voice
+  assistant streaming audio counts as a busy writer.
+- **S2 also happens whenever the command guard is switched back on**, at every install and app
+  "Install" click, before look-only mode can be switched on.
+- **S4 is not only PyInstaller**: any unsigned launcher or interpreter outside Program Files or
+  System32 (venv `Scripts\*.exe` stubs, uv/conda/pyenv-win Python) qualifies.
+- **Q1 also watches the top level of every Documents folder**, re-scores a folder that is created,
+  renamed, moved or unzipped (to any depth), and "archive" means any `PK` file (.docx, .whl, .npz,
+  .pt). For one-file PyInstaller builds, Restore does not stick: each start unpacks to a new
+  `_MEI<random>` folder.
+- **Q2 can start without anyone pressing it**: from another signed-in computer, the tray, the
+  command line, or any local program dropping `requests\quick-scan`.
+- **`--console` / `--watch-dir <dir>`** run a second, acting engine and plant decoys in that folder.
+- **Look-only silently turned off when settings.json could not be read at start.**
+- **D5 set-aside** can happen on any `--install` and drops the never-scan list, Always allow and
+  look-only mode along with the planted items.
+- **Quarantine and Restore change a file's read-only flag, ACL and owner on Windows.**
+
+## Phase 2: Developer Safety (order A, D, C, B, E)
+
+Everything below is in code with unit tests; GitHub CI is the only compiler (see "Where this
+round runs"). Nothing was installed on this PC.
+
+**A. Trusted work folders (trust places, not names).** A second protected list,
+`trusted_folders.json`, kept exactly like the never-scan list (administrator only, links
+resolved, read with the same owner checks). Unlike never-scan, a work folder is still watched
+and every finding is still reported; nothing in it is stopped, moved or deleted. It is enforced
+at the choke points, so no engine can forget it: `ai_policy::spare_work` after every AI and
+known-list verdict, the zip check, and `quarantine_file` itself refuses a file in a work folder.
+Refused as too broad: a whole drive or `/Volumes/<disk>`, a home folder, Desktop, Documents or
+OneDrive themselves (a project inside them is fine), Downloads and AppData and anything in them,
+ProgramData, Program Files, the system folders and everything the never-scan list refuses. A link
+inside a work folder that points elsewhere is not trusted. Nothing is trusted by name.
+CLI: `--trust-folder`, `--untrust-folder`, `--list-work-folders`. App: Settings > Exceptions.
+
+**D. Never lose a file.** A first install (or one whose old settings were set aside) starts in
+look-only mode on Windows and macOS. A settings file that exists but cannot be read means
+look-only until it can. `uninstall_mac.sh --purge` and `uninstall_win.ps1 -Purge` keep the
+Quarantine folder and say where it is. Quarantine was already a reversible move, never a delete.
+
+**C. False alarms fixed at the source.**
+- Command guard: a short sign (`irm `, `iwr `, `gc `, `curl `, `wget `, `iex `) counts only as a
+  word of its own; Windows programs are never judged by the macOS rules; a command line that was
+  already running when protection started (service restart, switching the guard back on, a new
+  install) is reported, not ended, the same rule the AI already had.
+- Tripwire: a program is stopped only when two different decoys change within two minutes. One
+  changed decoy is reported with the busiest writer named; a decoy that cannot be read is
+  reported only. A stopping hunt is never held back by the cooldown of a reporting one.
+- AI: Python and Node.js modules (`.pyd`, `.node`) are reported, never moved. They cannot start by
+  themselves, and a one-file PyInstaller build unpacks hundreds of them on every start. This is
+  a file kind, not a program name; a renamed DLL still cannot be double-clicked into running.
+- Not changed, on purpose: `-ExecutionPolicy Bypass` spelled out stays a non-sign; the payload
+  word list stays (it catches real stagers). Work folders are the fix for a developer's own
+  hidden-window scripts.
+
+**B. Process chains.** A process counts as the owner's work when its program file is in a work
+folder, or the script an interpreter was given is (`-File` for PowerShell, after `/c` for cmd,
+otherwise the first non-option argument, resolved against the process's own working folder), or
+when it was started, up to three levels up, by such a process (a Python script that runs
+`cmd /c powershell …` puts two programs in between). A parent whose start time is later than its
+child's is a reused process number and does not count. Applied to the command guard, the AI on
+running programs (and to the other copies `kill_all_with_exe` would end) and the tripwire.
+Trade-off, stated plainly: a malicious script placed inside a trusted folder (for example a
+package's install script under `node_modules`) is also only reported. Everything is still logged
+and notified.
+
+**E. Developer setup.** Settings > Exceptions has a "Trusted work folders" panel: paste a path or
+press "Find my projects" (folders one level inside home, Desktop, Documents, source, repos,
+Projects, dev, code and OneDrive with `.git`, `pyproject.toml`, `requirements.txt`,
+`package.json`, `Cargo.toml`, a Unity or an Unreal project). Each one is confirmed in two steps
+and approved as an administrator; nothing is trusted automatically. The panel tells PyInstaller
+users to build with `--onedir`. Look-only mode is the other preset; both are one switch.

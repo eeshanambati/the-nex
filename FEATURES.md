@@ -58,6 +58,7 @@ no line says "works here". Instead:
 | Restore | person's choice | — | CI (live check 9) |
 | Always allow one exact file (SHA-256) | person's choice, needs administrator; only for AI and zip-bomb detections (never a known-malware match, a command line or a decoy); up to 1000 files | `--disallow` | CI (live check 12) |
 | Never scan a folder or file | person's choice, needs administrator; up to 100 places; system, temporary and autostart folders are refused; the command guard and decoys elsewhere stay on | `--scan-again` | CI |
+| Trusted work folder (Round 2) | person's choice, needs administrator; up to 100 folders. Findings in it are reported, never acted on. A running program counts as from it only when its program file is there, or it is Python/Node/PowerShell/a shell running a script there by its full path (strict options, no code-loading settings); on macOS also its children, three levels. Refused: drives, homes, Desktop/Documents/OneDrive themselves, Downloads, AppData, Public, program and system folders, other disks (`/Volumes`), removable/CD/network drives | `--untrust-folder` | Rust unit tests; CI live check 15 (stand-in project) |
 | Delete from quarantine | person's choice, second click on the same file | **none** | CI |
 | Alert only for "weak" signs, programs running at start, system places, signed programs, restored files | built in | — | CI |
 

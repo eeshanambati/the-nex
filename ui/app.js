@@ -465,19 +465,26 @@ function focusEngine(engine) {
   });
 }
 
+/** The five checks: plain name, one plain sentence, and the name used in the code and logs. */
+const ENGINE_NAMES = [
+  ["known_bad", "Known threats check", "Compares every file and program with a list of malware that is already known.", "known-malware list (known_bad)"],
+  ["zip_bomb", "Compressed file check", "Spots zip and other compressed files built to fill up the computer, before anything opens them.", "zip-bomb check (zip_bomb)"],
+  ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
+  ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
+  ["canary", "Ransomware tripwire", "Hidden decoy files: when several change at once, The Nex stops the program changing them.", "canary files (canary)"],
+];
+
 function buildEngineRows() {
   const rows = $("engine-rows");
-  const engines = [
-    ["known_bad", "Known malware", "Compares files and programs with a list of known malware."],
-    ["zip_bomb", "Trick zip files", "Spots zip files built to fill up the computer, before they are opened."],
-    ["bin_ai", "New programs", "Gives programs from unknown makers a risk score."],
-    ["process_guard", "Dangerous commands", "Stops commands that attacks often use to download or hide things."],
-    ["canary", "Ransomware decoys", "Hidden decoy files that raise the alarm the moment something tampers with them."],
-  ];
-  for (const [engine, title, description] of engines) {
+  for (const [engine, title, description, technical] of ENGINE_NAMES) {
     const thresholds = el("div", { className: "thresholds", attrs: { "data-thresholds": engine } });
     rows.append(el("div", { className: "row", attrs: { "data-engine-row": engine } }, [
-      el("div", {}, [el("h3", { text: title }), el("p", { className: "muted", text: description }), el("details", { className: "more" }, [el("summary", { text: "Technical details" }), thresholds])]),
+      el("div", {}, [
+        el("h3", { text: title }),
+        el("p", { className: "muted", text: description }),
+        el("p", { className: "muted small", text: `Technical name: ${technical}` }),
+        el("details", { className: "more" }, [el("summary", { text: "Technical details" }), thresholds]),
+      ]),
       el("button", { className: "switch", attrs: { role: "switch", "aria-checked": "false", "data-engine": engine, "aria-label": title } }),
     ]));
   }
@@ -511,7 +518,7 @@ function renderDashboard(d) {
     topText.textContent = "Not protected";
   } else if (d.dry_run) {
     topDot.className = "dot warn";
-    topText.textContent = "Only watching";
+    topText.textContent = "Look-only mode";
   } else {
     topDot.className = "dot ok";
     topText.textContent = "Protected";
@@ -523,7 +530,7 @@ function renderDashboard(d) {
     $("protection-text").textContent = "You're not protected";
   } else if (d.dry_run) {
     protection.className = "dot warn";
-    $("protection-text").textContent = "Only watching";
+    $("protection-text").textContent = "Look-only mode";
   } else {
     protection.className = "dot ok";
     $("protection-text").textContent = "You're protected";
@@ -531,7 +538,7 @@ function renderDashboard(d) {
   setCount($("stat-scanned"), d.scanned);
   setCount($("stat-threats"), d.threats_detected);
   // In dry run nothing is stopped: say what actually happened.
-  $("stat-threats-sub").textContent = d.dry_run ? "threats seen, not stopped" : "threats so far";
+  $("stat-threats-sub").textContent = d.dry_run ? "threats found; look-only mode stopped none" : "threats found and dealt with";
   setCount($("stat-quarantined"), d.quarantined);
   renderProtection(d);
   if (window.NexSetup) window.NexSetup.render(d);
@@ -600,10 +607,10 @@ function protectionItems(d) {
   return [
     { ok: d.daemon.online, text: "The background service is off", goto: "settings" },
     { ok: on === 5, text: `${on} of 5 protections are on`, goto: "engines" },
-    ...(t.known_bad_enabled ? [{ ok: Boolean(d.known_bad && d.known_bad.loaded), text: "No list of known malware installed", goto: "engines" }] : []),
+    ...(t.known_bad_enabled ? [{ ok: Boolean(d.known_bad && d.known_bad.loaded), text: "Known threats check: no list of known malware installed", goto: "engines" }] : []),
     { ok: Boolean(d.model_loaded), text: "The risk score model is not loaded", goto: "engines", focus: "bin_ai" },
     { ok: decoys > 0 && d.canaries_intact === decoys, text: `${d.canaries_intact} of ${decoys} decoy files in place`, goto: "canaries" },
-    { ok: !d.dry_run, text: "Only watching: nothing is stopped", goto: "engines" },
+    { ok: !d.dry_run, text: "Look-only mode is on: nothing is stopped", goto: "engines" },
   ];
 }
 
@@ -1360,7 +1367,7 @@ function showScanReport(report) {
   const folders = report.roots.length;
   const notes = [
     `${count(report.files_scanned)} of ${count(report.files_examined)} files inspected in ${took} across ${folders} folder${folders === 1 ? "" : "s"}`,
-    full ? "report only: nothing was moved" : report.dry_run ? "dry run: nothing was moved" : "",
+    full ? "report only: nothing was moved" : report.dry_run ? "look-only mode: nothing was moved" : "",
     report.cloud_skipped ? `${count(report.cloud_skipped)} cloud-only items skipped (not downloaded)` : "",
     report.never_scan ? `${count(report.never_scan)} never-scan place${report.never_scan === 1 ? "" : "s"} not checked` : "",
     report.truncated ? "stopped at the file limit" : "",

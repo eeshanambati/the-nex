@@ -31,19 +31,19 @@
     [/malware[ _-]?ai[ _-]?process/, ["MALWARE_AI_PROCESS"]],
     [/malware[ _-]?ai/, ["MALWARE_AI"]],
     [/zip[ _-]?bomb/, ["ZIP_BOMB"]],
-    [/lotl|living[ _-]off[ _-]the[ _-]land/, ["LOTL_SCRIPT"]],
-    [/ransomware[ _-]?canary/, ["RANSOMWARE_CANARY"]],
+    [/lotl|living[ _-]off[ _-]the[ _-]land|sneaky[ _-]?command/, ["LOTL_SCRIPT"]],
+    [/ransomware[ _-]?canary|tripwire/, ["RANSOMWARE_CANARY"]],
     [/ransomware[ _-]?suspect/, ["RANSOMWARE_SUSPECT"]],
     [/quarantine[ _-]?restore/, ["QUARANTINE_RESTORE"]],
     [/quarantine[ _-]?delete/, ["QUARANTINE_DELETE"]],
     [/ransomware/, ["RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT"]],
   ];
   const ENGINES = [
-    ["known_bad_enabled", "Known malware"],
-    ["zip_bomb_enabled", "Trick zip files"],
-    ["bin_ai_enabled", "New programs"],
-    ["process_guard_enabled", "Dangerous commands"],
-    ["canary_enabled", "Ransomware decoys"],
+    ["known_bad_enabled", "Known threats check"],
+    ["zip_bomb_enabled", "Compressed file check"],
+    ["bin_ai_enabled", "New program check (AI)"],
+    ["process_guard_enabled", "Sneaky command guard"],
+    ["canary_enabled", "Ransomware tripwire"],
   ];
 
   const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
@@ -68,7 +68,7 @@
 
   function actionLabel(action) {
     const t = String(action || "");
-    if (t.startsWith("DRY_RUN")) return "Dry run (nothing moved)";
+    if (t.startsWith("DRY_RUN")) return "Look-only mode (nothing moved)";
     if (t.includes("QUARANTINE_FAILED") || t === "TERMINATE_FAILED") return "Failed";
     if (t.startsWith("TERMINATED") && t.includes("QUARANTINED")) return "Terminated and quarantined";
     if (t.startsWith("QUARANTINED")) return "Quarantined";
@@ -166,12 +166,12 @@
     const canaries = Array.isArray(dash.canaries) ? dash.canaries.length : 0;
     const intact = Number(dash.canaries_intact) || 0;
     let head;
-    if (dash.dry_run) head = "Partly. The service is online, but Dry run is on: threats are detected and logged, not stopped.";
+    if (dash.dry_run) head = "Partly. The service is online, but Look-only mode (dry run) is on: The Nex tells you what it finds but never stops, moves or deletes anything.";
     else if (off.length) head = `Mostly. The service is online and blocking, but ${plural(off.length, "engine")} ${off.length === 1 ? "is" : "are"} off.`;
     else head = "Yes. The service is online and all engines are watching.";
     const lines = [
       "Service: online",
-      dash.dry_run ? "Mode: dry run (detect only)" : "Mode: blocking threats",
+      dash.dry_run ? "Mode: look-only (dry run), nothing is stopped" : "Mode: blocking threats",
       `Protections: ${ENGINES.length - off.length} of ${ENGINES.length} on${off.length ? ` (off: ${off.join(", ")})` : ""}`,
       `Decoy files: ${intact} of ${canaries} intact`,
       dash.model_loaded ? "AI model: loaded (on device)" : "AI model: not loaded, using the heuristic fallback",

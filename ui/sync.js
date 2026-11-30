@@ -262,7 +262,7 @@
   }
   function protection(st) {
     if (!st.online) return ["Service offline", "red"];
-    if (st.dry_run) return ["Dry run", "amber"];
+    if (st.dry_run) return ["Look-only", "amber"];
     const total = st.engines_total || 4;
     if (st.engines_on === total) return ["Protected", "green"];
     return [st.engines_on + " of " + total + " engines on", st.engines_on ? "amber" : "red"];

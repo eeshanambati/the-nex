@@ -1088,7 +1088,7 @@ async fn verify_canaries(remote: Option<bool>) -> Result<Vec<CanaryStatus>, Stri
         }
         if !cfg.engine_enabled(Engine::Canary) {
             return Err(
-                "Ransomware decoys is switched off. Turn it on in Protection first.".into(),
+                "The Ransomware tripwire is switched off. Turn it on in Protection first.".into(),
             );
         }
         let mut report = canary::rearm_canaries(&dirs);

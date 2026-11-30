@@ -652,9 +652,9 @@ table{{border-collapse:collapse}}td{{padding:.2rem 1rem .2rem 0}}td.n{{text-alig
         esc(fda),
         esc(p.platform),
         match p.dry_run {
-            Some(true) => "<p><b>Dry run is on:</b> threats are noted but nothing is moved or stopped.</p>",
+            Some(true) => "<p><b>Look-only mode (dry run) is on:</b> The Nex tells you what it finds but never stops, moves or deletes anything.</p>",
             Some(false) => "",
-            None => "<p><b>Dry run:</b> not known, because the settings could not be read.</p>",
+            None => "<p><b>Look-only mode (dry run):</b> not known, because the settings could not be read.</p>",
         },
         t.events,
         t.threats,
@@ -793,7 +793,7 @@ fn engine_states(
     });
     vec![
         (
-            "Known-malware list",
+            "Known threats check",
             state(
                 Engine::KnownBad,
                 (!list)
@@ -801,9 +801,9 @@ fn engine_states(
                     .or_else(|| files.clone()),
             ),
         ),
-        ("Zip-bomb check", state(Engine::ZipBomb, files.clone())),
+        ("Compressed file check", state(Engine::ZipBomb, files.clone())),
         (
-            "AI program check",
+            "New program check (AI)",
             state(
                 Engine::BinAi,
                 (!model)
@@ -811,8 +811,8 @@ fn engine_states(
                     .or(files),
             ),
         ),
-        ("Misused system tools", state(Engine::ProcessGuard, None)),
-        ("Ransomware decoy files", state(Engine::Canary, decoys)),
+        ("Sneaky command guard", state(Engine::ProcessGuard, None)),
+        ("Ransomware tripwire", state(Engine::Canary, decoys)),
     ]
 }
 
@@ -904,8 +904,8 @@ mod tests {
             service_installed: true,
             version: None,
             engines: vec![
-                ("Zip-bomb check", "off".to_string()),
-                ("AI program check", "off".to_string()),
+                ("Compressed file check", "off".to_string()),
+                ("New program check (AI)", "off".to_string()),
             ],
             dry_run: Some(true),
             full_disk_access: None,
@@ -1174,10 +1174,10 @@ mod tests {
         let mut p = quiet();
         p.engines = vec![
             (
-                "Known-malware list",
+                "Known threats check",
                 "switched on, but not working: the list is not loaded or is empty".into(),
             ),
-            ("AI program check", "not known".into()),
+            ("New program check (AI)", "not known".into()),
         ];
         p.dry_run = None;
         let report = QuickScanReport {
@@ -1203,7 +1203,7 @@ mod tests {
             who: nobody(),
         });
         assert!(!page.contains("<b>on</b>"), "{page}");
-        assert!(page.contains("not known") && page.contains("Dry run:</b> not known"));
+        assert!(page.contains("not known") && page.contains("Look-only mode (dry run):</b> not known"));
         assert!(page.contains("4 cloud-only file(s)"));
         assert!(page.contains("2 place(s) on the never-scan list were not checked"));
         assert!(

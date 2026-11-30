@@ -170,17 +170,17 @@
             <button class="stat" type="button" data-goto="activity" title="Open the activity list">
               <span class="card-label">Checked</span>
               <b class="stat-num" id="stat-scanned">0</b>
-              <span class="stat-sub">files and programs</span>
+              <span class="stat-sub">files and programs looked at</span>
             </button>
             <button class="stat" type="button" data-tone="alert" data-goto="activity" title="Open the activity list">
               <span class="card-label">Stopped</span>
               <b class="stat-num" id="stat-threats">0</b>
-              <span class="stat-sub" id="stat-threats-sub">threats so far</span>
+              <span class="stat-sub" id="stat-threats-sub">threats found and dealt with</span>
             </button>
             <button class="stat" type="button" data-goto="quarantine" title="Open quarantine">
               <span class="card-label">Held</span>
               <b class="stat-num" id="stat-quarantined">0</b>
-              <span class="stat-sub">files in quarantine</span>
+              <span class="stat-sub">files moved somewhere safe; you can put them back</span>
             </button>
           </div>
           <div class="panel">
@@ -202,13 +202,14 @@
             <div class="rows" id="engine-rows"></div>
           </div>
           <div class="panel">
-            <div class="panel-head"><h2>Only watch</h2></div>
+            <div class="panel-head"><h2>Look-only mode</h2></div>
             <div class="row">
               <div>
-                <h3>Dry run</h3>
-                <p class="muted">The Nex tells you what it finds but stops and moves nothing.</p>
+                <h3>Look-only mode (dry run)</h3>
+                <p class="muted">The Nex tells you what it finds but never stops, moves or deletes anything.</p>
+                <p class="muted small">Technical name: dry run (dry_run)</p>
               </div>
-              <button class="switch" role="switch" aria-checked="false" data-engine="dry_run" aria-label="Dry run"></button>
+              <button class="switch" role="switch" aria-checked="false" data-engine="dry_run" aria-label="Look-only mode (dry run)"></button>
             </div>
           </div>
           <details class="panel more">

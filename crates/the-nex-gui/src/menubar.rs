@@ -33,7 +33,7 @@ fn status_text() -> String {
     if !state.daemon.online {
         "Engine service offline".into()
     } else if state.dry_run {
-        "Dry run · detecting only".into()
+        "Look-only mode · nothing is stopped".into()
     } else if on == 5 && !state.known_bad.loaded {
         "Partial protection · no malware list".into()
     } else if on == 5 {

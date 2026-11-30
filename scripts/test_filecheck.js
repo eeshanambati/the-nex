@@ -19,7 +19,7 @@ const fine = C.present({ ...base, verdict: "nothing_found", score: 0.1, threshol
 assert.strictEqual(fine.tone, "green");
 assert.strictEqual(fine.pill, "Nothing suspicious found");
 assert.ok(fine.lines.some((l) => /not a guarantee/.test(l)), "the limits are stated");
-assert.ok(fine.facts.some(([k, v]) => k === "Known-malware list" && /none installed/.test(v)));
+assert.ok(fine.facts.some(([k, v]) => k === "Known threats check" && /no list installed/.test(v)));
 
 const other = C.present({ ...base, verdict: "not_scanned", checks: [], reasons: ["This is not a program or archive, so there is nothing to score."] });
 assert.strictEqual(other.pill, "Nothing to score");

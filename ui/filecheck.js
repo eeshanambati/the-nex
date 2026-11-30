@@ -9,7 +9,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const CHECK_NAMES = { program: "Program check (AI score)", signature: "Signature check (trusted, not scored)", archive: "Archive check (zip bombs)", list: "Known-malware list" };
+  const CHECK_NAMES = { program: "New program check (AI score)", signature: "Signature check (trusted, not scored)", archive: "Compressed file check", list: "Known threats check" };
   const LIMITS = "This is a quick look at how the file is built, not a guarantee. Some malware gets past checks like this.";
   const RESULT_EVENT = "filecheck://result";
 
@@ -44,7 +44,7 @@
     if (Number.isFinite(r.size)) facts.push(["Size", size(r.size)]);
     if (r.verdict !== "refused") {
       facts.push(["Checks run", checks.length ? checks.map((c) => CHECK_NAMES[c] || c).join(", ") : "none"]);
-      if (!checks.includes("list")) facts.push(["Known-malware list", "none installed, so it was not used"]);
+      if (!checks.includes("list")) facts.push(["Known threats check", "no list installed, so it was not used"]);
     }
     return { name: String(r.name || "file"), tone, pill, lines, facts, sha256: typeof r.sha256 === "string" ? r.sha256 : "" };
   }

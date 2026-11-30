@@ -116,3 +116,82 @@ which fits bug 4, but that is not proven.
 - Binaries are still installed under ProgramData (see the note in `platform/windows.rs`).
 - A folder swapped for a junction between a check and a move (see `quarantine.rs`) is still open.
 - macOS was not run here; CI builds and tests it.
+
+# Round 2 (started 2026-11-30): stop deleting developers' work
+
+## Where this round runs, and what it cannot do here
+
+- Eeshan's Windows 11 PC through Remote Control, branch `upgrade/real-antivirus` made from `main`
+  at 6268981. `main` was already current with GitHub; the uncommitted work found on this PC (an
+  unfinished assistant feature and a presentation) is on the local branch `local-backup-2026-11-30`.
+- **Rust cannot be built here.** Smart App Control blocks every locally built program (a one-line
+  `rustc` test produced no program) and now `rustfmt` too. GitHub's Windows and macOS runners are
+  the only compiler and test bed for Rust in this round.
+- **An installed The Nex is running on this PC** (service `TheNex`). It was not touched, read or
+  reconfigured, and nothing that could trip it (programs, hidden-window shells, bulk writes in
+  Desktop or Documents) was run here. Live tests run on GitHub's throwaway machines.
+- Not possible here (Aarav's computer only): look-only mode on the real install, the real
+  quarantine, the real event log and the real JARVIS folder. Phase 0 is therefore a code
+  investigation, and the acceptance test uses a harmless stand-in project (`scripts/standin_project.py`).
+
+## Baseline (this PC)
+
+| What | Result |
+|---|---|
+| Node tests (`scripts/test_*.js`) | 9 of 9 files pass |
+| Python self-tests (hash list, EMBER evaluator, CI runner) | pass |
+| Rust tests | 395 `#[test]` in the code; not runnable here, CI only |
+
+## Phase 0: every way The Nex can stop, move or delete something (code investigation)
+
+Read on `main` at 6268981. "Acts" means not in dry run. Paths are under `crates/the-nex-core/src/`.
+
+### Stopping a program
+
+| # | Mechanism | Exact code path | Condition | How a developer's work hits it |
+|---|---|---|---|---|
+| S1 | Command guard (Windows) | `process_guard::poll` → `inspect_command` → `match_lotl` → `respond_lotl` → `kill_if_still` | A process named powershell, pwsh, cmd, wscript, cscript, mshta or certutil whose command line holds a *conclusive* pattern: `-enc`/`-ec`/`-encodedcommand`, `downloadstring`, `frombase64string`, `certutil -urlcache`; **or two weak signs of different kinds** (`iex`/Invoke-Expression, `-w hidden`, `-ep bypass`); **or one weak sign plus any "payload" text**, which includes ordinary places: `\appdata\`, `\downloads\`, `\desktop\`, `\users\public\`, `%temp%`, `$env:temp`, and `http:`, `base64`, `get-content`, `-join`. Ended at once, no warning first. | `powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File …` (two weak signs) from any automation; a hidden-window script that lives on the Desktop or in AppData (weak sign + place); any tool that passes `-EncodedCommand`. JARVIS-style voice automation does exactly this. |
+| S2 | Command guard at service start | same, first `poll` | On the first poll **every process already running** goes through `inspect_command`, not only new ones. | Restarting or upgrading the service ends long-running hidden PowerShell windows that match S1. |
+| S3 | Command guard (macOS) | `match_lotl_macos` | zsh, bash, sh, osascript, curl, python3 with `curl … \| sh`, `base64 -d`, `launchctl load`, `chmod +x /tmp/…`, osascript shell fetch. | Build and install scripts that pipe curl to sh; tools that decode base64. |
+| S4 | AI on running programs | `inspect_binary` → `scan_executable` → `ai_policy::decide` → `respond` → `kill_all_with_exe` | A process that started after protection started, program file not validly signed, not in a system folder, the never-scan list or The Nex's data, AI score ≥ 0.90. **Every** process running that file is ended and the file is quarantined. Applies anywhere on disk, not only watched folders. 0.65–0.90 only alerts. | Freshly built unsigned programs: PyInstaller one-file builds (a compressed payload appended = high entropy + appended data, what the model treats as packed), Rust/Unreal/Electron dev builds. README already lists developer output as a false-positive weakness. |
+| S5 | Known-threats list on a running program | `respond_known_bad` → `known_bad::decide` | Exact SHA-256 match. Idle today: no list ships. | Only through a wrong list entry. |
+| S6 | Ransomware tripwire | `canary::handle_fs_event`/`sweep` → `on_tamper` → `hunt` → `select_suspect` → `kill_if_still` | **Any** change or removal of **one** decoy (`.thenex_canary_01.docx`/`02.xlsx`, hidden, in every Desktop and Documents) → alert, recreate the decoy, then measure disk writes of **all** processes for 300 ms and end the busiest writer (> 4 KB) that is not pid 0/1/4/The Nex and not a "safe writer" name at a system path or signed. `may_terminate`: a signed program is spared **unless it is an interpreter** (python, node, powershell…). The program stopped does not have to be the one that touched the decoy. Cooldown 3 s. | JARVIS (python) writing notes while anything touches a decoy; a "tidy my Desktop/Documents" script that also moves hidden files; sync or copy tools rewriting Documents; a formatter over Documents. **Strongest suspect for a Python assistant.** |
+
+### Moving a file (quarantine)
+
+| # | Mechanism | Exact code path | Condition | How a developer's work hits it |
+|---|---|---|---|---|
+| Q1 | AI on new files in watched folders | `engine::scan_path` → `inspect_file` → `bin_ai::scan_and_respond` → `ai_policy::decide` → `quarantine::quarantine_file` | Watched: each user's Downloads, Desktop, `AppData\Local\Temp`, `C:\Windows\Temp`, the service's temp. Any file starting with `MZ` (every Windows program **and library**: .exe, .dll, **.pyd, .node**) or Mach-O, or named exe/dll/scr/sys/cpl/ocx/com/efi; not validly signed; score ≥ 0.65 → moved. | **PyInstaller apps unpack their .pyd/.dll files into `%TEMP%\_MEI…` at every launch**: scored and moved, so the app breaks on the next start. pip builds wheels in Temp. Projects kept on the Desktop: every build output is scored. |
+| Q2 | Quick Scan | `engine::run_scan(Quick)` with the live config | Same rules as Q1 and Q3 on Downloads and Desktop. Full and scheduled scans use a report-only config and never act (`report_only` in `run_scan`). | Pressing Quick Scan with projects on the Desktop. |
+| Q3 | Compressed-file check | `zip_bomb::scan_and_respond` → `quarantine_file` | Archive in a watched folder (or Quick Scan): ratio > 100:1 with ≥ 16 MB unpacked, > 5 GB declared, nested > 3 (jars +2), overlapping entries, header/directory mismatch, too many entries, malformed. | Highly compressible data (logs, sparse model or array files) zipped on the Desktop; odd zip writers. |
+| Q4 | Known-threats list on a file | `known_bad::decide` → `quarantine_file` | Exact match; idle today. | — |
+| Q5 | AI/list on a running program | S4/S5 | quarantines the program file wherever it is. | see S4 |
+
+Every move goes through one function, `quarantine::quarantine_file`, which already refuses never-scan places.
+
+### Deleting
+
+| # | What | Code path | Condition | Verdict |
+|---|---|---|---|---|
+| D1 | Delete a quarantined file | `quarantine::delete_quarantined_file`, from the app (Quarantine, Delete, then a second click on that same file within a few seconds) and the CLI `--delete <id>` | Only on a person's request, one file at a time. | OK: explicit and per file. |
+| D2 | **Mac uninstaller `--purge`** | `packaging/macos/uninstall_mac.sh` | `rm -rf` of the data folder **including Quarantine**, no warning; INSTALL.md tells people to use `--purge`. | **Deletes users' quarantined files.** Fix in Phase 2 D. |
+| D3 | **Windows dev uninstall `-Purge`** | `scripts/uninstall_win.ps1` | `Remove-Item -Recurse` of the data folder including Quarantine. | Same problem (developer script). |
+| D4 | Event log rotation | `quarantine::rotate_events_if_needed` (50 MB) | Older history deleted; files untouched. Side effect: the "you restored this" memory is lost after two rotations, so a restored file can be taken again. | History only. |
+| D5 | Fresh-data set-aside on install | `platform::set_aside_planted` | Moves (never deletes) a pre-existing data folder's lists, logs and quarantine to `*.planted-N`. | Not lost, but those items no longer show in the app. |
+| D6 | The Nex's own files | own decoys only, request folder cleanup, staging `.tmp` sweep, log rotation, Windows uninstaller (program files only; keeps ProgramData) | product files | OK. |
+
+Not found anywhere: a quarantine retention or auto-purge rule, an updater, a scheduled scan that
+acts (scheduled = report-only), code that edits startup entries (`startup.rs` only reads; its only
+child processes are read-only system queries).
+
+### Ranking for "it keeps taking my Python project's files"
+
+1. **Q1 + S4 (AI on developer output)** if JARVIS is packed with PyInstaller or lives on the Desktop:
+   unpacked .pyd/.dll in Temp and unsigned builds look like packed malware to the model.
+2. **S6 (tripwire)**: a Python program can be stopped even when signed, and it does not have to
+   touch a decoy, only be the busiest writer at that moment.
+3. **S1/S2 (command guard)**: hidden-window PowerShell with a bypass flag or a Desktop/AppData path.
+4. Q3 only for unusual archives. No retention or updater cause exists.
+
+None of this could be checked against Aarav's real event log from here: these are the code paths
+that can do it, ranked by how well they fit a Python voice assistant.

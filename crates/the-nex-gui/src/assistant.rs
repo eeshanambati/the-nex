@@ -458,9 +458,7 @@ fn read_lines(
 ) -> Result<(), String> {
     for _ in 0..MAX_LINES {
         let mut line = Vec::new();
-        let read = (&mut reader)
-            .take(MAX_LINE)
-            .read_until(b'\n', &mut line);
+        let read = (&mut reader).take(MAX_LINE).read_until(b'\n', &mut line);
         match read.map_err(|_| TOO_SLOW.to_string())? {
             0 => return Ok(()),
             n if n as u64 == MAX_LINE && line.last() != Some(&b'\n') => {

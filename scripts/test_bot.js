@@ -183,7 +183,7 @@ async function ask(q, over) {
   console.log("local AI");
   const READY = {
     model: "llama3.2:3b", ollama: true, warnings: [],
-    suggestion: { label: "Llama 3.2 3B", why: "It fits.", fits_disk: true },
+    suggestion: { label: "Llama 3.2 3B", why: "Llama 3.2 3B (about 2.0 GB to download) runs on the processor here; each answer takes a few seconds.", fits_disk: true },
     specs: { os: "Windows 11", cpu: "Ryzen 7", cpu_cores: 8, cpu_threads: 16, cpu_load_percent: 12.4, ram_total_gb: 16, ram_available_gb: 9.5, gpus: [{ name: "RTX 4060", vram_gb: 8 }], unified_memory: false, disk_free_gb: 120.4, disk_total_gb: 476.9 },
   };
   const chat = (reply) => ({ assistant_status: READY, assistant_chat: reply });

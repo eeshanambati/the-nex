@@ -258,7 +258,7 @@
     if (!st) return { parts: ["I couldn't check the local AI just now. Open The Nex from its desktop app and try again."], buttons: [] };
     if (st.model) return { parts: [["Chat is on. I'm using ", d(clip(st.model, 60)), " on this computer, so nothing you type leaves it. Ask me anything."], ...warnList(st)], buttons: [] };
     const s = st.suggestion || {};
-    const pick = ["For this computer I'd pick ", d(clip(s.label, 60)), `. ${clip(s.why, 240)}`];
+    const pick = `Best fit for this computer: ${clip(s.why, 240)}`;
     if (!st.ollama) {
       return {
         parts: ["To chat about anything, I use a free AI model that runs on this computer through a free app called Ollama. Nothing you type leaves the computer.", pick, ...warnList(st), "Install Ollama and start it, then press Check again."],

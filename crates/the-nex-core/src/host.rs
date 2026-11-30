@@ -25,6 +25,15 @@ pub struct HostSpecs {
     /// The disk that holds the folder given to `read`.
     pub disk_free_gb: Option<f64>,
     pub disk_total_gb: Option<f64>,
+    /// Every fixed drive (Windows), or the start-up disk (macOS).
+    pub drives: Vec<Drive>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Drive {
+    pub name: String,
+    pub free_gb: f64,
+    pub total_gb: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -80,7 +89,46 @@ pub fn read(storage: &Path) -> HostSpecs {
         unified_memory: cfg!(all(target_os = "macos", target_arch = "aarch64")),
         disk_free_gb: space.map(|(free, _)| free as f64 / GB),
         disk_total_gb: space.map(|(_, total)| total as f64 / GB),
+        drives: read_drives(),
     }
+}
+
+/// A drive and its space, if it can be read.
+fn drive(name: String) -> Option<Drive> {
+    let (free, total) = space_of(Path::new(&name))?;
+    Some(Drive {
+        name,
+        free_gb: free as f64 / GB,
+        total_gb: total as f64 / GB,
+    })
+}
+
+/// The fixed drives: no removable, network or optical ones.
+#[cfg(windows)]
+fn read_drives() -> Vec<Drive> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    const DRIVE_FIXED: u32 = 3;
+    // SAFETY: takes no arguments.
+    let mask = unsafe { GetLogicalDrives() };
+    let mut found = Vec::new();
+    for (bit, letter) in ('A'..='Z').enumerate() {
+        if mask & (1u32 << bit) == 0 {
+            continue;
+        }
+        let root = format!("{letter}:\\");
+        let wide: Vec<u16> = root.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: `wide` is NUL-terminated.
+        if unsafe { GetDriveTypeW(wide.as_ptr()) } != DRIVE_FIXED {
+            continue;
+        }
+        found.extend(drive(root));
+    }
+    found
+}
+
+#[cfg(not(windows))]
+fn read_drives() -> Vec<Drive> {
+    drive("/".to_string()).into_iter().collect()
 }
 
 /// The graphics adapters, read once: they do not change while the app runs.
@@ -140,13 +188,14 @@ fn read_gpus() -> Vec<Gpu> {
         if name.trim().is_empty() || name.starts_with("Microsoft ") {
             continue;
         }
+        let integrated = is_integrated(&name);
         let memory = data_of(&values.values, "HardwareInformation.qwMemorySize")
             .or_else(|| data_of(&values.values, "HardwareInformation.MemorySize"))
             .and_then(|data| little_endian(&data));
         let vram_gb = memory.map(|bytes| bytes as f64 / GB);
         found.push(Gpu {
             name: name.trim().to_string(),
-            vram_gb: vram_gb.filter(|gb| *gb >= 0.01),
+            vram_gb: vram_gb.filter(|gb| *gb >= 0.01 && !integrated),
         });
     }
     found
@@ -157,6 +206,26 @@ fn read_gpus() -> Vec<Gpu> {
 fn data_of(values: &[crate::platform::RegistryValue], name: &str) -> Option<Vec<u8>> {
     let value = values.iter().find(|v| v.name.eq_ignore_ascii_case(name))?;
     value.data.clone()
+}
+
+/// Graphics built into the processor share the RAM, but Windows reports the slice set aside for
+/// them as their memory (2 GB on many AMD laptops), which a model cannot use as its own. Only
+/// known graphics-card families count as having memory of their own.
+#[cfg(any(windows, test))]
+fn is_integrated(name: &str) -> bool {
+    const CARDS: &[&str] = &[
+        "nvidia",
+        "geforce",
+        "quadro",
+        "radeon rx",
+        "radeon pro",
+        "arc(tm) a",
+        "arc(tm) b",
+        "arc a",
+        "arc b",
+    ];
+    let name = name.to_ascii_lowercase();
+    !CARDS.iter().any(|card| name.contains(card))
 }
 
 /// A REG_QWORD or REG_DWORD (or a 4- or 8-byte REG_BINARY) as a number.
@@ -231,6 +300,7 @@ mod tests {
         assert!(!specs.os.is_empty() && !specs.cpu.is_empty());
         let free = specs.disk_free_gb.unwrap();
         assert!(free > 0.0 && free <= specs.disk_total_gb.unwrap());
+        assert!(!specs.drives.is_empty());
     }
 
     #[test]
@@ -260,6 +330,10 @@ mod tests {
         assert_eq!(little_endian(&8u64.to_le_bytes()), Some(8));
         assert_eq!(little_endian(&7u32.to_le_bytes()), Some(7));
         assert_eq!(little_endian(&[1, 2, 3]), None);
+        assert!(is_integrated("AMD Radeon(TM) Graphics"));
+        assert!(is_integrated("Intel(R) Iris(R) Xe Graphics"));
+        assert!(!is_integrated("NVIDIA GeForce RTX 4060 Laptop GPU"));
+        assert!(!is_integrated("AMD Radeon RX 7600S"));
         let item = serde_json::json!({"sppci_model": "Apple M2", "sppci_cores": "10"});
         assert_eq!(mac_gpu(&item).unwrap().vram_gb, None);
         let item = serde_json::json!({"sppci_model": " Radeon Pro ", "spdisplays_vram": "4 GB"});

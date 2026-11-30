@@ -242,8 +242,25 @@ async function ask(q, over) {
   r = await ask("what are my specs", { assistant_status: READY });
   const specs = text(r.reply);
   check("specs: read from the app, no model needed", r.call.calls.join() === "assistant_status" && /Ryzen 7, 8 cores, 16 threads, 12% busy/.test(specs) && /16\.0 GB, 9\.5 GB free/.test(specs) && /RTX 4060 with 8\.0 GB/.test(specs) && /120\.4 GB free of 476\.9 GB/.test(specs));
+  r = await ask("what are my specs", { assistant_status: { ...READY, specs: { ...READY.specs, drives: [{ name: "C:\\", free_gb: 20, total_gb: 237.9 }, { name: "D:\\", free_gb: 1500, total_gb: 1863 }] } } });
+  check("specs: every fixed drive is listed", /Drive C:\\\\: 20\.0 GB free of 237\.9 GB/.test(text(r.reply)) && /Drive D:\\\\: 1500\.0 GB free/.test(text(r.reply)));
   r = await ask("how much ram do i have", { assistant_status: { ...READY, specs: { ...READY.specs, disk_free_gb: null, gpus: [] } } });
   check("specs: unknown values are said, not invented", /Disk: unknown free/.test(text(r.reply)) && /Graphics: none found/.test(text(r.reply)));
+
+  const offline = { get_dashboard_state: { daemon: { online: false } }, get_events: [], assistant_status: READY, assistant_chat: "Yes, you're fully protected." };
+  for (const q of ["Are my files safe right now?", "Is everything secure on here at the moment?", "Is the background service still running okay?", "Was anything suspicious found on my machine today?", "what happened while I was away from my desk"]) {
+    r = await ask(q, offline);
+    check(`safety question reads live data, never the model: "${q}"`, !r.call.calls.includes("assistant_chat") && r.call.calls.some((c) => c === "get_dashboard_state" || c === "get_events"));
+  }
+  for (const q of ["Can you help me write a cover letter?", "Show me a good workout I can do at home", "What's a good password manager?", "Remove a stain from my carpet", "Why is my laptop running slow?", "Is 8 GB of VRAM enough for Stable Diffusion?"]) {
+    r = await ask(q, chat("Sure, here's how."));
+    check(`everyday question goes to the model: "${q}"`, r.call.calls.includes("assistant_chat") && r.nav.length === 0);
+  }
+  const coded = core.chatParts("Here:\n```python\ndef rev(s):\n    return s[::-1]\n```\nDone.");
+  check("model code keeps its indentation in a pre block", JSON.stringify(coded) === JSON.stringify(["Here:", { pre: "def rev(s):\n    return s[::-1]" }, "Done."]));
+  const preDoc = fakeDoc();
+  const preNode = core.renderBody(preDoc, { parts: coded, buttons: [] }, () => {});
+  check("code is rendered as text in <pre>", flat(preNode).some((n) => n.tag === "pre" && /return s\[::-1\]/.test(n.textContent)) && preDoc.innerHTMLWrites === 0);
 
   console.log(failures ? `\n${failures} FAILED` : "\nall passed");
   process.exit(failures ? 1 : 0);

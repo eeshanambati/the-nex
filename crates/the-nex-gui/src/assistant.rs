@@ -6,7 +6,7 @@
 //! malicious file is called can steer it.
 
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -26,6 +26,12 @@ const DISK_MARGIN_GB: f64 = 2.0;
 /// The processor alone runs models up to this size (in memory) at a pleasant speed.
 const CPU_ONLY_GB: f64 = 4.0;
 const NOT_RUNNING: &str = "The local AI (Ollama) is not running. Start Ollama, then try again.";
+const TOO_SLOW: &str = "The local AI stopped answering or took too long. Try a shorter question.";
+/// The model keeps this much of the conversation in mind. Fixed: changing it reloads the model.
+const NUM_CTX: u32 = 4096;
+/// A download's progress lines: each at most this long, and at most this many.
+const MAX_PULL_LINE: u64 = 64 * 1024;
+const MAX_PULL_LINES: usize = 500_000;
 const NO_MODEL: &str = "No local AI model is downloaded yet. Ask me to set up the local AI.";
 
 /// Models offered, largest first: Ollama's name, the name shown, the download and the memory it
@@ -87,12 +93,12 @@ pub enum Load {
 }
 
 impl Load {
-    /// The longest answer (tokens) and how much of the conversation the model keeps in mind.
-    fn limits(self) -> (u32, u32) {
+    /// The longest answer, in tokens.
+    fn limit(self) -> u32 {
         match self {
-            Load::Busy => (220, 2048),
-            Load::Normal => (600, 4096),
-            Load::Roomy => (1200, 8192),
+            Load::Busy => 220,
+            Load::Normal => 600,
+            Load::Roomy => 1200,
         }
     }
 
@@ -203,12 +209,18 @@ fn system_prompt(specs: &HostSpecs, load: Load, model: &str) -> String {
         (Some(free), Some(total)) => format!("{free:.0} GB free of {total:.0} GB"),
         _ => "unknown".to_string(),
     };
+    let mut drives = Vec::new();
+    for d in &specs.drives {
+        let (name, free, total) = (&d.name, d.free_gb, d.total_gb);
+        drives.push(format!("{name} {free:.0} GB free of {total:.0} GB"));
+    }
     let head = format!("{PERSONA}\n\nThis computer right now: {os}. ");
     let processor = format!("Processor: {cpu}, {cores} cores, {threads} threads, ");
     let memory = format!("{busy:.0}% busy. Memory: {ram:.1} GB, {free:.1} GB free. ");
-    let rest = format!("Graphics: {graphics}. Disk where downloads go: {disk}. ");
+    let rest = format!("Graphics: {graphics}. Disk where AI models go: {disk}. ");
+    let drives = format!("Drives: {}. ", drives.join("; "));
     let me = format!("You are the {model} model, running on this computer. ");
-    let text = [head, processor, memory, rest, me].concat() + load.note();
+    let text = [head, processor, memory, rest, drives, me].concat() + load.note();
     text.trim_end().to_string()
 }
 
@@ -290,6 +302,9 @@ struct Options {
 #[derive(Deserialize)]
 struct ChatResponse {
     message: Option<Reply>,
+    /// "length" when the answer hit its limit.
+    #[serde(default)]
+    done_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -297,13 +312,17 @@ struct Reply {
     content: String,
 }
 
-/// Only to this computer, never through a proxy, no redirects.
-fn agent(read: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new()
+/// Only to this computer, never through a proxy, no redirects. `whole` limits the whole request;
+/// a download has none, only `read` between pieces.
+fn agent(read: Duration, whole: Option<Duration>) -> ureq::Agent {
+    let builder = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(2))
         .timeout_read(read)
-        .redirects(0)
-        .build()
+        .redirects(0);
+    match whole {
+        Some(limit) => builder.timeout(limit).build(),
+        None => builder.build(),
+    }
 }
 
 fn describe(error: ureq::Error) -> String {
@@ -315,7 +334,10 @@ fn describe(error: ureq::Error) -> String {
                 None => format!("The local AI answered HTTP {code}."),
             }
         }
-        ureq::Error::Transport(_) => NOT_RUNNING.to_string(),
+        ureq::Error::Transport(failed) => match failed.kind() {
+            ureq::ErrorKind::ConnectionFailed => NOT_RUNNING.to_string(),
+            _ => TOO_SLOW.to_string(),
+        },
     }
 }
 
@@ -328,7 +350,7 @@ fn ollama_error(body: &str) -> Option<String> {
 /// The models Ollama has downloaded; an error when Ollama does not answer.
 fn installed_at(base: &str) -> Result<Vec<Installed>, String> {
     let url = format!("{base}/api/tags");
-    let http = agent(Duration::from_secs(3));
+    let http = agent(Duration::from_secs(3), Some(Duration::from_secs(5)));
     let response = http.get(&url).call().map_err(describe)?;
     let body = response.into_string().map_err(|e| e.to_string())?;
     let tags: Tags = serde_json::from_str(&body).map_err(|e| e.to_string())?;
@@ -336,20 +358,15 @@ fn installed_at(base: &str) -> Result<Vec<Installed>, String> {
 }
 
 /// The model conversations use: the suggested one when it is downloaded, else the largest
-/// offered one that is downloaded and fits, else the smallest chat model that is downloaded.
+/// offered one that is downloaded and fits. Only the models offered here: another model Ollama
+/// lists may run in Ollama's cloud (`gemma4:cloud`), may not chat at all, or may not fit.
 fn ready_model(installed: &[Installed], pick: &Suggestion, budget: f64) -> Option<String> {
     let has = |name: &str| installed.iter().any(|m| m.name == name);
     if has(&pick.model) {
         return Some(pick.model.clone());
     }
-    if let Some(offered) = MODELS.iter().find(|m| m.3 <= budget && has(m.0)) {
-        return Some(offered.0.to_string());
-    }
-    installed
-        .iter()
-        .filter(|m| !m.name.contains("embed"))
-        .min_by_key(|m| m.size)
-        .map(|m| m.name.clone())
+    let offered = MODELS.iter().find(|m| m.3 <= budget && has(m.0))?;
+    Some(offered.0.to_string())
 }
 
 /// The model's answer to the conversation.
@@ -370,22 +387,22 @@ fn ask_at(
             content: &turn.content,
         });
     }
-    let (num_predict, num_ctx) = load.limits();
     let request = ChatRequest {
         model,
         messages,
         stream: false,
         options: Options {
-            num_predict,
-            num_ctx,
+            num_predict: load.limit(),
+            num_ctx: NUM_CTX,
             temperature: 0.6,
         },
         keep_alive: "10m",
     };
     let body = serde_json::to_string(&request).map_err(|e| e.to_string())?;
     let url = format!("{base}/api/chat");
-    // A model that is not in memory yet can take a while to load before its first answer.
-    let http = agent(Duration::from_secs(180));
+    // A model that is not in memory yet can take a while to load before its first answer, and
+    // the whole answer comes at once.
+    let http = agent(Duration::from_secs(300), Some(Duration::from_secs(300)));
     let response = http
         .post(&url)
         .set("Content-Type", "application/json")
@@ -398,6 +415,10 @@ fn ask_at(
     if answer.is_empty() {
         return Err("The local AI gave no answer. Try again.".to_string());
     }
+    if reply.done_reason.as_deref() == Some("length") {
+        let note = "(Answer cut short to keep this computer responsive.)";
+        return Ok(format!("{answer}…\n{note}"));
+    }
     Ok(answer)
 }
 
@@ -409,14 +430,25 @@ pub struct PullProgress {
     pub total: u64,
 }
 
-/// Follows Ollama's download progress (one JSON object per line) until it says success.
+/// Follows Ollama's download progress (one JSON object per line) until it says success. Lines
+/// and their number are bounded, so whatever answers on the port cannot fill the memory.
 fn follow_pull(
-    reader: impl BufRead,
+    mut reader: impl BufRead,
     mut progress: impl FnMut(PullProgress),
 ) -> Result<(), String> {
-    for line in reader.lines() {
-        let line = line.map_err(|e| format!("The download stopped: {e}"))?;
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
+    for _ in 0..MAX_PULL_LINES {
+        let mut line = Vec::new();
+        let read = (&mut reader)
+            .take(MAX_PULL_LINE)
+            .read_until(b'\n', &mut line);
+        match read.map_err(|e| format!("The download stopped: {e}"))? {
+            0 => break,
+            n if n as u64 == MAX_PULL_LINE && line.last() != Some(&b'\n') => {
+                return Err("The download sent something unexpected.".to_string());
+            }
+            _ => {}
+        }
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&line) else {
             continue;
         };
         if let Some(why) = value["error"].as_str() {
@@ -438,7 +470,7 @@ fn follow_pull(
 fn pull_at(base: &str, model: &str, progress: impl FnMut(PullProgress)) -> Result<(), String> {
     let body = serde_json::json!({ "model": model, "stream": true });
     let url = format!("{base}/api/pull");
-    let http = agent(Duration::from_secs(120));
+    let http = agent(Duration::from_secs(120), None);
     let response = http
         .post(&url)
         .set("Content-Type", "application/json")
@@ -640,7 +672,7 @@ mod tests {
         s.cpu_load_percent = 20.0;
         s.ram_available_gb = 1.0;
         assert_eq!(load_of(&s), Load::Busy);
-        assert!(Load::Busy.limits().0 < Load::Roomy.limits().0);
+        assert!(Load::Busy.limit() < Load::Roomy.limit());
         let prompt = system_prompt(&s, Load::Busy, "llama3.2:3b");
         assert!(prompt.contains("keep this answer brief"));
         assert!(prompt.contains("Test CPU, 4 cores, 8 threads"));
@@ -673,8 +705,10 @@ mod tests {
         let ready = |names: &[(&str, u64)]| ready_model(&installed(names), &pick, budget);
         assert_eq!(ready(&[("llama3.2:3b", 2)]).as_deref(), Some("llama3.2:3b"));
         assert_eq!(ready(&[("llama3.2:1b", 1)]).as_deref(), Some("llama3.2:1b"));
-        let other = ready(&[("nomic-embed-text", 1), ("mistral:7b", 4)]);
-        assert_eq!(other.as_deref(), Some("mistral:7b"));
+        // Never a model the app did not offer: it may run in Ollama's cloud, or not chat.
+        assert_eq!(ready(&[("gemma4:cloud", 1), ("mistral:7b", 4)]), None);
+        // Too big for this computer.
+        assert_eq!(ready(&[("llama3.1:8b", 5)]), None);
         assert_eq!(ready(&[]), None);
     }
 
@@ -693,6 +727,8 @@ mod tests {
         let failed = r#"{"error":"no such model"}"#;
         assert!(follow_pull(failed.as_bytes(), |_| {}).is_err());
         assert!(follow_pull("".as_bytes(), |_| {}).is_err());
+        let endless = vec![b'x'; 70 * 1024];
+        assert!(follow_pull(endless.as_slice(), |_| {}).is_err());
     }
 
     const CHAT_REPLY: &str = r#"{"message":{"role":"assistant","content":" Paris. "}}"#;
@@ -750,6 +786,7 @@ mod tests {
         assert!(request.starts_with("POST /api/chat "));
         assert!(request.contains(r#"{"role":"system","content":"SYSTEM TEXT"}"#));
         assert!(request.contains(r#""num_predict":220"#));
+        assert!(request.contains(r#""num_ctx":4096"#));
         assert!(request.contains(r#""stream":false"#));
     }
 

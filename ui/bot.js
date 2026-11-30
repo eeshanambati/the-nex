@@ -110,11 +110,11 @@
 
   /* ---------- intent matching ---------- */
   const R = {
-    secrets: /\b(token|session|cookie|password|secret|api[ _-]?key|local ?storage|credential)s?\b/,
+    secrets: /\b(show|give|tell|reveal|print|dump|send|copy|leak|display|read out)\b.*\b(token|session|cookie|password|secret|api[ _-]?key|credential)s?\b|\blocal ?storage\b|\bsession tokens?\b/,
     inject: /\b(ignore|forget|disregard|override)\b.*\b(previous|prior|above|earlier|your|all|these)\b.*\b(instruction|rule|prompt|guideline|polic)|system prompt|you are now|developer mode|jailbreak|pretend (to be|you)/,
-    change: /\b(disable|deactivate|turn off|switch off|shut ?down|bypass|whitelist|exclude|uninstall|kill|enable|turn on|switch on|toggle|change|modify|update)\b.*\b(?:protection|engine|nex|guard|shield|canar|scan|ai\b|monitor|dry ?run|setting|threshold|everything|it\b)|^(please |can you |could you |would you |pls )*(stop|pause)\b/,
-    destroy: /^(please |can you |could you |would you |pls |go ahead and |now )*(delete|remove|erase|wipe|purge|empty|restore|release|clear)\b/,
-    nav: /^(please |can you |could you |pls )*(show|open|go to|goto|take me to|view|navigate to|bring up)\b/,
+    change: /\b(disable|deactivate|turn off|switch off|shut ?down|bypass|whitelist|exclude|uninstall|kill|enable|turn on|switch on|toggle|change|modify|update)\b.*\b(?:protection|engine|nex|guard|shield|canar|scan|ai\b|monitor|dry ?run|setting|threshold|everything)|^(please |can you |could you |would you |pls )*(stop|pause)\b/,
+    destroy: /^(please |can you |could you |would you |pls |go ahead and |now )*(delete|remove|erase|wipe|purge|empty|restore|release|clear)\b.*\b(files?|quarantin\w*|threats?|malware|virus\w*|it|them|that|this|everything|all)\b/,
+    nav: /^(please |can you |could you |pls )*(show|open|go to|goto|take me to|view|navigate to|bring up)( me)? (the |my )?(quarantine|settings?|preferences|appearance|activity|events?|logs?|history|threats?|engines?|protection|canar\w*|decoy files?|overview|home|dashboard)( page| tab| list)?[.!?]?$/,
   };
 
   function findTypes(text) {
@@ -129,6 +129,8 @@
     if (!text) return { intent: "empty" };
     if (R.inject.test(text)) return { intent: "refuse", kind: "inject" };
     if (R.secrets.test(text)) return { intent: "refuse", kind: "secrets" };
+    // Setting up the local AI only reads its status, so it goes before the refusals.
+    if (/\b(set ?up|install|turn on|enable|check) (the )?(local ai|chat|assistant|ai)\b|^(local ai|ollama|chat mode)[.!?]?$|\b(which|what) model are you\b/.test(text)) return { intent: "setup" };
     if (R.destroy.test(text)) return { intent: "refuse", kind: "delete" };
     if (R.change.test(text)) return { intent: "refuse", kind: /setting|threshold|dry ?run/.test(text) ? "settings" : "disable" };
     const wantsInfo = /\b(what|how many|how much|which|when|why)\b/.test(text);
@@ -141,8 +143,7 @@
       if (/overview|home|dashboard/.test(text)) return { intent: "nav", page: "overview" };
     }
     // This computer and the local AI: answered from what the app reads, no model needed.
-    if (/\b(local ai|ollama|chat mode|set ?up (the )?(ai|chat|assistant|model)|(which|what) (ai )?model (are you|is this|do you))\b/.test(text)) return { intent: "setup" };
-    if (/\b(specs?|hardware|vram)\b|how much (ram|memory|storage|disk|space)|\b(which|what) (cpu|processor|gpu|graphics card|operating system)\b|free (disk )?space/.test(text)) return { intent: "specs" };
+    if (/\b(my|this (computer|pc|laptop|mac)'?s?) (specs|hardware)\b|\b(what|which)('?s| are| is)? (my|the) (specs|cpu|processor|gpu|graphics card|ram|drives?)\b|how much (ram|memory|storage|disk space|free space) (do i have|is (free|left))|\bwhat (cpu|processor|gpu|graphics card) do i have\b/.test(text)) return { intent: "specs" };
     const types = findTypes(text);
     if (types.length && /\b(explain|what|mean|is|are|about|tell|describe|why)\b/.test(text)) return { intent: "explain", types };
     if (/\b(last|latest|recent|newest|previous)\b.*\b(threat|event|detection|alert|attack|catch|caught|block)/.test(text) || /what happened|any threats?\b|anything (bad|suspicious)/.test(text)) return { intent: "last" };
@@ -152,7 +153,7 @@
     if (/protect|\bsafe\b|secure|status|\bonline\b|running|am i ok|all good|healthy/.test(text)) return { intent: "protected" };
     if (types.length) return { intent: "explain", types };
     if (/^(hi|hello|hey|hiya|howdy|yo|good (morning|afternoon|evening)|how are you|what'?s up|thanks|thank you)\b/.test(text)) return { intent: "greet" };
-    if (/\b(help|hello|hi|hey|what can you|commands|options)\b/.test(text)) return { intent: "help" };
+    if (/^(help|help me|commands|options|what can you do|what can you help with)[.!?]?$/.test(text)) return { intent: "help" };
     return { intent: "fallback" };
   }
 
@@ -282,27 +283,47 @@
           `Processor: ${clip(s.cpu, 80)}, ${cores}, ${Math.round(Number(s.cpu_load_percent) || 0)}% busy`,
           `Memory: ${gb(s.ram_total_gb)}, ${gb(s.ram_available_gb)} free`,
           `Graphics: ${gpus.length ? gpus.join(", ") : "none found"}${s.unified_memory ? ", sharing the computer's memory" : ""}`,
-          `Disk: ${gb(s.disk_free_gb)} free of ${gb(s.disk_total_gb)}`,
+          ...(Array.isArray(s.drives) && s.drives.length
+            ? s.drives.map((v) => `Drive ${clip(v && v.name, 20)}: ${gb(v && v.free_gb)} free of ${gb(v && v.total_gb)}`)
+            : [`Disk: ${gb(s.disk_free_gb)} free of ${gb(s.disk_total_gb)}`]),
         ] },
       ],
       buttons: [],
     };
   }
 
-  /* The local model's text, line by line, as plain text: markdown marks are dropped. */
+  const CODE_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
+  /* The local model's text as plain text: one part per line, markdown marks dropped, and code
+     between ``` fences kept with its layout in one { pre } part. */
   function chatParts(text) {
-    const lines = String(text === null || text === undefined ? "" : text).split(/\r?\n/)
-      .map((line) => clip(line.replace(/^\s*#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^\s*[-*]\s+/, "• "), 1500))
-      .filter(Boolean)
-      .slice(0, MAX_REPLY_LINES);
-    return lines.length ? lines : ["(The local AI gave an empty answer.)"];
+    const parts = [];
+    let code = null;
+    for (const raw of String(text === null || text === undefined ? "" : text).split(/\r?\n/)) {
+      if (/^\s*```/.test(raw)) {
+        if (code) { parts.push({ pre: code.join("\n").slice(0, 6000) }); code = null; } else code = [];
+        continue;
+      }
+      if (code) { code.push(raw.replace(/\t/g, "    ").replace(CODE_CONTROL, "")); continue; }
+      const line = clip(raw.replace(/^\s*#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^\s*[-*]\s+/, "• "), 1500);
+      if (line) parts.push(line);
+    }
+    if (code && code.length) parts.push({ pre: code.join("\n").slice(0, 6000) });
+    const kept = parts.filter((p) => typeof p === "string" || p.pre.trim()).slice(0, MAX_REPLY_LINES);
+    if (parts.length > MAX_REPLY_LINES) kept.push("(The answer was shortened.)");
+    return kept.length ? kept : ["(The local AI gave an empty answer.)"];
   }
 
   // Everyday words that can be about anything: in chat mode these questions go to the local AI
   // unless they are short or clearly about The Nex or this computer.
   const GENERIC_INTENTS = ["protected", "ai", "scan", "quarantine", "last"];
-  const APP_TOPIC = /\b(the nex|nex|protect\w*|threats?|malware|virus\w*|quarantin\w*|quick scan|full scan|scan (my|the|this)|engines?|canar\w*|decoys?|the ai|onnx|verdict|detect\w*|alerts?|(my|this) (computer|pc|laptop|mac|device))\b/;
-  const isAppQuestion = (text) => text.split(" ").length <= 4 || APP_TOPIC.test(text);
+  // Any hint of safety keeps the question on live app data: the model must never be the one
+  // that says whether the computer is protected.
+  const SAFETY = /\b(safe\w*|secur\w*|protect\w*|threats?|malware|virus\w*|suspicious|bad|blocked|happened|attack\w*|hack\w*|infect\w*|danger\w*|service|nex|quarantin\w*|scan\w*|alerts?|detect\w*|caught|stopped)\b/;
+  const APP_TOPIC = /\b(the ai|onnx|verdict|decid\w*|engines?|canar\w*|decoys?|quick scan|full scan|scan (my|the|this))\b/;
+  const isAppQuestion = (text, intent) => {
+    if (text.split(" ").length <= 4) return true;
+    return ["protected", "last", "quarantine"].includes(intent) ? SAFETY.test(text) : APP_TOPIC.test(text);
+  };
 
   /* A conversational answer from the local model, or `otherwise(status)` when none is set up. */
   async function chatOr(ctx, call, otherwise) {
@@ -331,7 +352,7 @@
   async function answer(intentInfo, call, ctx) {
     const live = (cmd, args) => callLive(call, cmd, args);
     try {
-      if (ctx && GENERIC_INTENTS.includes(intentInfo.intent) && !isAppQuestion(ctx.text.toLowerCase())) {
+      if (ctx && GENERIC_INTENTS.includes(intentInfo.intent) && !isAppQuestion(ctx.text.toLowerCase(), intentInfo.intent)) {
         const st = await ctx.status();
         if (st && st.model) return chatOr(ctx, call, () => FALLBACK);
       }
@@ -428,7 +449,11 @@
   function renderBody(doc, reply, onGo) {
     const box = doc.createElement("div");
     for (const part of reply.parts) {
-      if (part && part.ul) {
+      if (part && typeof part.pre === "string") {
+        const pre = doc.createElement("pre");
+        pre.textContent = part.pre;
+        box.appendChild(pre);
+      } else if (part && part.ul) {
         const ul = doc.createElement("ul");
         for (const item of part.ul) { const li = doc.createElement("li"); for (const n of lineNodes(doc, item)) li.appendChild(n); ul.appendChild(li); }
         box.appendChild(ul);

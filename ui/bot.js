@@ -375,6 +375,7 @@
   const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of Home. I'll take you there and you press it."], buttons: [go("Go to Home", "overview")] };
   const NAV_LABEL = { quarantine: "Quarantine", settings: "Settings", activity: "Activity", engines: "Protection", canaries: "Decoy files", overview: "Home" };
   const FALLBACK = { parts: ["I'm not sure what you mean. I can answer:", HELP_LIST], buttons: [] };
+  const HELLO = { parts: ["Hi, I'm Nex. Ask me anything: I run right here on your computer, so nothing you type leaves it. I can also tell you how your protection is doing."], buttons: [] };
   const HELP = { parts: ["Hi, I'm Nex. I answer questions about your protection from what the app shows right now, and once the local AI is set up I can chat about anything, right here on this computer. I can't change anything. Try:", HELP_LIST], buttons: [] };
   const fallbackAnswer = () => ({
     parts: [...FALLBACK.parts, "To chat about anything else, set up the local AI. It runs on this computer, so nothing you type leaves it."],
@@ -634,10 +635,15 @@
       queue = queue.then(async () => {
         const pending = addPending();
         streamBubble = pending;
+        // The first answer can wait for the model to load into memory: say so.
+        const slow = setTimeout(() => {
+          if (!pending.classList.contains("streaming")) pending.querySelector(".nb-text").textContent = "Loading the AI model into memory. Only the first answer takes this long…";
+        }, 4000);
         try {
           const reply = await brain.ask(text);
           addBot(reply, reply.limited ? "note" : "");
         } finally {
+          clearTimeout(slow);
           streamBubble = null;
           pending.remove();
         }
@@ -715,7 +721,10 @@
       panel.hidden = !open;
       launcher.setAttribute("aria-expanded", String(open));
       if (open) {
-        if (!greeted) { greeted = true; addBot(HELP); }
+        if (!greeted) {
+          greeted = true;
+          brain.status().then((st) => addBot(st && st.model ? HELLO : HELP), () => addBot(HELP));
+        }
         refreshMode().catch(() => {});
         // Opening the panel loads the model, so the first answer does not wait for it.
         if (!setup.busy && Date.now() - warmed > WARM_UP_EVERY_MS) {

@@ -987,9 +987,9 @@ async fn trust_work_folder(path: String) -> Result<String, String> {
         if place.path != path {
             return Err("That folder changed since you chose it. Choose it again.".to_string());
         }
-        change_places("--trust-folder", &path, |s| s.can_trust_folders, |cfg| {
-            skiplist::add_to(skiplist::Places::WorkFolders, cfg, Path::new(&path), true)
-        })?;
+        let work = skiplist::Places::WorkFolders;
+        let add = |cfg: &AppConfig| skiplist::add_to(work, cfg, Path::new(&path), true);
+        change_places("--trust-folder", &path, |s| s.can_trust_folders, add)?;
         Ok("Trusted. The Nex reports what it finds there but never acts on it".to_string())
     })
     .await
@@ -998,9 +998,9 @@ async fn trust_work_folder(path: String) -> Result<String, String> {
 #[tauri::command]
 async fn untrust_work_folder(path: String) -> Result<String, String> {
     blocking(move || {
-        change_places("--untrust-folder", &path, |s| s.can_trust_folders, |cfg| {
-            skiplist::remove_from(skiplist::Places::WorkFolders, cfg, Path::new(&path))
-        })?;
+        let work = skiplist::Places::WorkFolders;
+        let remove = |cfg: &AppConfig| skiplist::remove_from(work, cfg, Path::new(&path));
+        change_places("--untrust-folder", &path, |s| s.can_trust_folders, remove)?;
         Ok("That folder is no longer trusted".to_string())
     })
     .await
@@ -1015,6 +1015,11 @@ const PROJECT_MARKERS: &[&str] = &[
     "Cargo.toml",
     "ProjectSettings",
 ];
+#[cfg(windows)]
+const HOME_VAR: &str = "USERPROFILE";
+#[cfg(not(windows))]
+const HOME_VAR: &str = "HOME";
+
 /// Where projects usually are, from the home folder.
 const PROJECT_HOMES: &[&str] = &[
     "",
@@ -1033,12 +1038,14 @@ const PROJECT_HOMES: &[&str] = &[
 ];
 
 fn looks_like_project(dir: &Path) -> bool {
-    let unreal = |entry: fs::DirEntry| {
-        let path = entry.path();
-        path.extension().is_some_and(|x| x.eq_ignore_ascii_case("uproject"))
+    if PROJECT_MARKERS.iter().any(|m| dir.join(m).exists()) {
+        return true;
+    }
+    let Ok(items) = fs::read_dir(dir) else {
+        return false;
     };
-    PROJECT_MARKERS.iter().any(|m| dir.join(m).exists())
-        || fs::read_dir(dir).is_ok_and(|items| items.flatten().take(300).any(unreal))
+    let unreal = |path: PathBuf| path.extension().is_some_and(|x| x == "uproject");
+    items.flatten().take(300).any(|item| unreal(item.path()))
 }
 
 /// Project folders in the usual places, one level in, that could be trusted: offered to the
@@ -1072,8 +1079,10 @@ fn suggest_projects(home: &Path) -> Vec<String> {
 #[tauri::command]
 async fn suggest_work_folders() -> Result<Vec<String>, String> {
     blocking(|| {
-        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
-        Ok(home.map_or_else(Vec::new, |home| suggest_projects(Path::new(&home))))
+        let Some(home) = std::env::var_os(HOME_VAR) else {
+            return Ok(Vec::new());
+        };
+        Ok(suggest_projects(Path::new(&home)))
     })
     .await
 }

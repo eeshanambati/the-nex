@@ -8,6 +8,7 @@ A run's log can only be read by someone signed in to GitHub, its annotations by 
 
 import contextlib
 import io
+import re
 import subprocess
 import sys
 
@@ -20,7 +21,7 @@ def failures(lines):
     and each formatting difference `cargo fmt --check` prints with its lines."""
     out, after, diff = [], 0, False
     for line in lines:
-        line = line.rstrip()
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())  # colours, if a tool added them
         # A formatting difference: its header, then the lines it shows (" ", "-" or "+").
         diff = line.startswith("Diff in ") or (diff and line.startswith((" ", "-", "+")))
         hit = "... FAILED" in line or "[FAIL]" in line or line.startswith(("error[", "error:")) or "panicked at" in line or diff

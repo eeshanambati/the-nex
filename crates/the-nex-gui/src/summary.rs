@@ -801,7 +801,10 @@ fn engine_states(
                     .or_else(|| files.clone()),
             ),
         ),
-        ("Compressed file check", state(Engine::ZipBomb, files.clone())),
+        (
+            "Compressed file check",
+            state(Engine::ZipBomb, files.clone()),
+        ),
         (
             "New program check (AI)",
             state(
@@ -1203,7 +1206,7 @@ mod tests {
             who: nobody(),
         });
         assert!(!page.contains("<b>on</b>"), "{page}");
-        assert!(page.contains("not known") && page.contains("Look-only mode (dry run):</b> not known"));
+        assert!(page.contains("not known") && page.contains("(dry run):</b> not known"));
         assert!(page.contains("4 cloud-only file(s)"));
         assert!(page.contains("2 place(s) on the never-scan list were not checked"));
         assert!(

@@ -783,7 +783,8 @@ mod tests {
         let cfg = Arc::new(AppConfig::for_base_dir(&dir.join("base")));
         let mut manager = CanaryManager::new(cfg, vec![dir.clone()]);
         assert_eq!(manager.note_change(&dir.join("a")), 1);
-        assert_eq!(manager.note_change(&dir.join("a")), 1, "the same decoy again");
+        let again = manager.note_change(&dir.join("a"));
+        assert_eq!(again, 1, "the same decoy again");
         assert_eq!(manager.note_change(&dir.join("b")), BULK_DECOYS);
         let _ = fs::remove_dir_all(&dir);
     }

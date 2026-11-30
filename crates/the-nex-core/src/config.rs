@@ -1120,12 +1120,12 @@ mod tests {
             Mode::ListNeverScan
         );
         assert_eq!(
-            parse(&["--trust-folder", "/Users/me/jarvis"]).unwrap().mode,
-            Mode::TrustFolder("/Users/me/jarvis".into())
+            parse(&["--trust-folder", "/Users/me/x"]).unwrap().mode,
+            Mode::TrustFolder("/Users/me/x".into())
         );
         assert_eq!(
-            parse(&["--untrust-folder", "/Users/me/jarvis"]).unwrap().mode,
-            Mode::UntrustFolder("/Users/me/jarvis".into())
+            parse(&["--untrust-folder", "/Users/me/x"]).unwrap().mode,
+            Mode::UntrustFolder("/Users/me/x".into())
         );
         assert_eq!(
             parse(&["--list-work-folders"]).unwrap().mode,
@@ -1412,8 +1412,8 @@ mod tests {
 
         fs::write(&path, b"{ not json").unwrap();
         assert!(RuntimeToggles::load(&path).is_err());
-        let damaged = LiveToggles::load(&path).snapshot();
-        assert!(damaged.dry_run, "a settings file that cannot be read means look-only");
+        // A settings file that cannot be read means look-only.
+        assert!(LiveToggles::load(&path).snapshot().dry_run);
         let _ = fs::remove_dir_all(&dir);
     }
 

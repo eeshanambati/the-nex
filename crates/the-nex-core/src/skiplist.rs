@@ -556,13 +556,7 @@ fn save(kind: Places, cfg: &AppConfig, places: &[SkippedPlace]) -> io::Result<()
 fn audit(kind: Places, cfg: &AppConfig, action: &str, path: &str) {
     quarantine::record_event(
         cfg,
-        ThreatEvent::new(
-            kind.event(),
-            Severity::Low,
-            path,
-            action,
-            kind.changed(),
-        ),
+        ThreatEvent::new(kind.event(), Severity::Low, path, action, kind.changed()),
     );
 }
 
@@ -625,7 +619,11 @@ pub(crate) mod tests {
         ] {
             assert!(too_broad(broad, false).is_some(), "{broad}");
         }
-        for fine in ["/users/ann/desktop/jarvis", "/users/ann/code/app", "/volumes/usb/projects"] {
+        for fine in [
+            "/users/ann/desktop/jarvis",
+            "/users/ann/code/app",
+            "/volumes/usb/projects",
+        ] {
             assert_eq!(too_broad(fine, false), None, "{fine}");
         }
     }
@@ -643,15 +641,19 @@ pub(crate) mod tests {
         assert!(add_to(Places::WorkFolders, &cfg, &project, true).unwrap());
         assert!(!add_to(Places::WorkFolders, &cfg, &project, true).unwrap());
         assert!(cfg.in_work_folder(&script));
-        assert!(!cfg.is_skipped(&script), "trusting is not skipping: it is still checked");
-        assert!(!cfg.in_work_folder(&project.join("gone.py")), "cannot be resolved");
+        // Trusting is not skipping: it is still checked. A path that cannot be resolved is not
+        // trusted.
+        assert!(!cfg.is_skipped(&script));
+        assert!(!cfg.in_work_folder(&project.join("gone.py")));
         assert!(!cfg.in_work_folder(&dir.join("beside.py")));
         let refused = quarantine::quarantine_file(&script, &cfg, "TEST", "a test");
-        assert!(refused.unwrap_err().to_string().contains("trusted work folder"));
+        let why = refused.unwrap_err().to_string();
+        assert!(why.contains("trusted work folder"));
         assert!(script.is_file(), "never moved");
         let listed = load_work_folders(&cfg.trusted_file, false).unwrap();
         assert_eq!(listed.len(), 1);
-        assert!(load(&cfg.skipped_file, false).unwrap().is_empty(), "a separate list");
+        // A separate list from the never-scan one.
+        assert!(load(&cfg.skipped_file, false).unwrap().is_empty());
         assert!(remove_from(Places::WorkFolders, &cfg, &project).unwrap());
         assert!(!cfg.in_work_folder(&script));
     }
@@ -663,9 +665,10 @@ pub(crate) mod tests {
         let project = dir.join("Proj");
         fs::create_dir_all(&project).unwrap();
         fs::write(dir.join("outside.bin"), b"x").unwrap();
-        std::os::unix::fs::symlink(dir.join("outside.bin"), project.join("link.bin")).unwrap();
+        let link = project.join("link.bin");
+        std::os::unix::fs::symlink(dir.join("outside.bin"), &link).unwrap();
         assert!(add_to(Places::WorkFolders, &cfg, &project, true).unwrap());
-        assert!(!cfg.in_work_folder(&project.join("link.bin")));
+        assert!(!cfg.in_work_folder(&link));
         assert!(cfg.in_work_folder(&project));
     }
 

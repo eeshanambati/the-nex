@@ -1562,7 +1562,10 @@ mod tests {
                 r"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\p\a.ps1",
                 Some(r"C:\p\a.ps1"),
             ),
-            (r"C:\Windows\System32\cmd.exe /d /c C:\p\run.bat x", Some(r"C:\p\run.bat")),
+            (
+                r"C:\Windows\System32\cmd.exe /d /c C:\p\run.bat x",
+                Some(r"C:\p\run.bat"),
+            ),
             ("python3.12 -u main.py --flag", Some("main.py")),
             ("/usr/bin/python3 -c print(1) x.py", None),
             ("python -m pkg x.py", None),
@@ -1582,7 +1585,8 @@ mod tests {
         cfg.ensure_dirs().unwrap();
         let me = Pid::from_u32(std::process::id());
         let mut sys = System::new();
-        assert!(!is_work_process(&cfg, &mut sys, me), "nothing is trusted yet");
+        // Nothing is trusted yet.
+        assert!(!is_work_process(&cfg, &mut sys, me));
         let exe = fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
         let folder = platform::plain_path(exe.parent().unwrap().to_path_buf());
         let places = crate::skiplist::Places::WorkFolders;

@@ -41,7 +41,7 @@ jobs:
           python-version: "3.12"
 
       - name: Check formatting
-        run: python scripts/ci_run.py cargo fmt --all -- --check
+        run: python scripts/ci_run.py cargo fmt --all -- --check --color never
 
       - name: Check PowerShell scripts parse
         run: |

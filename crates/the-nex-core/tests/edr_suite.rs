@@ -597,7 +597,7 @@ fn bench_ai_hot_path() {
     );
 }
 
-/// Numbers quoted in README ("Known-malware list"). Build a list first, then:
+/// Numbers quoted in docs/TECHNICAL.md ("Known-malware list"). Build a list first, then:
 ///   python scripts/fetch_hash_list.py --synthetic 1000000 --seed 1 --out /tmp/kb.bin
 ///   THENEX_BENCH_LIST=/tmp/kb.bin cargo test --release -p the-nex-core --test edr_suite \
 ///     bench_known_bad -- --ignored --nocapture

@@ -30,7 +30,7 @@ use std::path::Path;
 pub const FILE_NAME: &str = "known_bad.bin";
 pub const THREAT_TYPE: &str = "KNOWN_MALWARE";
 /// Larger files are not hashed: reading them would stall scanning for little gain (samples this
-/// big are rare). A deliberate limit, stated in README.
+/// big are rare). A deliberate limit, stated in docs/TECHNICAL.md.
 pub const MAX_HASH_BYTES: u64 = 256 * 1024 * 1024;
 
 const MAGIC: [u8; 8] = *b"NEXKB\x01\0\0";

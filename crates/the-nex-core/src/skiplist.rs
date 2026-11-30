@@ -154,9 +154,9 @@ const WINDOWS_TOO_BROAD: &[(&[&str], bool)] = &[
     (&["users", "*"], false),
     (&["users", "*", "desktop"], false),
     (&["users", "*", "documents"], false),
-    (&["users", "*", "onedrive"], false),
-    (&["users", "*", "onedrive", "desktop"], false),
-    (&["users", "*", "onedrive", "documents"], false),
+    (&["users", "*", "onedrive*"], false),
+    (&["users", "*", "onedrive*", "desktop"], false),
+    (&["users", "*", "onedrive*", "documents"], false),
     (&["users", "*", "downloads"], true),
     (&["users", "*", "appdata"], true),
     (&["users", "public"], true),
@@ -173,9 +173,20 @@ const MAC_TOO_BROAD: &[(&[&str], bool)] = &[
     (&["users", "*", "documents"], false),
     (&["users", "*", "downloads"], true),
     (&["users", "*", "library"], true),
+    (&["users", "*", "public"], true),
     (&["users", "shared"], true),
     (&["applications"], true),
 ];
+
+const OTHER_DISK: &str = "A folder on a removable, network or other disk cannot be trusted.";
+
+/// One name in a place pattern: "*" is any name, and "onedrive*" any name starting so.
+fn name_matches(want: &str, part: &str) -> bool {
+    match want.strip_suffix('*') {
+        Some(start) => part.starts_with(start),
+        None => want == part,
+    }
+}
 
 /// Why the place with this `platform::path_key` is too broad to be a work folder: a whole drive,
 /// a person's whole home, their Downloads (where most malware arrives) and anything in it, the
@@ -191,20 +202,18 @@ fn too_broad(key: &str, windows: bool) -> Option<&'static str> {
         return Some("Only a full path on this computer can be trusted.");
     }
     let parts: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
-    // A whole drive is `C:\`, `/` or a mounted disk, `/Volumes/<name>`.
-    let drive_parts = if !windows && parts.first() == Some(&"volumes") {
-        2
-    } else {
-        0
-    };
-    if parts.len() <= drive_parts {
+    if parts.is_empty() {
         return Some(BROAD);
+    }
+    // Another disk on a Mac: whatever disk is attached later under that name would be trusted.
+    if !windows && parts.first() == Some(&"volumes") {
+        return Some(OTHER_DISK);
     }
     let matches = |place: &[&str]| {
         place
             .iter()
             .zip(&parts)
-            .all(|(want, part)| *want == "*" || want == part)
+            .all(|(want, part)| name_matches(want, part))
     };
     let (system, broad) = if windows {
         (WINDOWS_PLACES, WINDOWS_TOO_BROAD)
@@ -255,6 +264,12 @@ pub fn resolve_for(kind: Places, path: &Path) -> Result<SkippedPlace, String> {
         .to_str()
         .ok_or("Its name cannot be written as text, so it cannot be listed.")?;
     check_entry(kind, text, meta.is_dir())?;
+    // A drive letter that a USB stick, a disk image or a network drive may take next is not a
+    // place. Only when a folder is added: a disk that is out for a while must not void the list.
+    #[cfg(windows)]
+    if kind == Places::WorkFolders && crate::platform::on_removable_or_network_drive(&real) {
+        return Err(OTHER_DISK.to_string());
+    }
     Ok(SkippedPlace {
         path: text.to_string(),
         folder: meta.is_dir(),
@@ -589,6 +604,8 @@ pub(crate) mod tests {
             r"c:\users\ann",
             r"c:\users\ann\desktop",
             r"c:\users\ann\onedrive\documents",
+            r"c:\users\ann\onedrive - contoso",
+            r"c:\users\ann\onedrive - contoso\desktop",
             r"c:\users\ann\downloads\proj",
             r"c:\users\ann\appdata\roaming\x",
             r"c:\programdata\thenex",
@@ -601,6 +618,7 @@ pub(crate) mod tests {
         for fine in [
             r"c:\users\ann\desktop\jarvis",
             r"c:\users\ann\documents\code\app",
+            r"c:\users\ann\onedrive - contoso\documents\app",
             r"d:\projects",
             r"c:\dev\jarvis",
         ] {
@@ -612,18 +630,16 @@ pub(crate) mod tests {
             "/users/ann/desktop",
             "/users/ann/downloads/x",
             "/users/ann/library/x",
+            "/users/ann/public/drop box",
             "/volumes/usb",
+            "/volumes/usb/projects",
             "/applications/x.app",
             "/tmp/x",
             "/library/x",
         ] {
             assert!(too_broad(broad, false).is_some(), "{broad}");
         }
-        for fine in [
-            "/users/ann/desktop/jarvis",
-            "/users/ann/code/app",
-            "/volumes/usb/projects",
-        ] {
+        for fine in ["/users/ann/desktop/jarvis", "/users/ann/code/app"] {
             assert_eq!(too_broad(fine, false), None, "{fine}");
         }
     }

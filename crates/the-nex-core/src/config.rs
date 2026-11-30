@@ -601,13 +601,16 @@ impl LiveToggles {
     pub fn load(path: &Path) -> Self {
         // A settings file that is there but cannot be read or understood says nothing about what
         // its owner chose: nothing is acted on (look-only) until it can be read again.
-        let toggles = RuntimeToggles::load(path).unwrap_or_else(|_| RuntimeToggles {
+        let loaded = RuntimeToggles::load(path);
+        // Not remembered as read when it could not be, so it is tried again every second.
+        let read = loaded.is_ok();
+        let mtime = if read { modified_nanos(path) } else { 0 };
+        let toggles = loaded.unwrap_or_else(|_| RuntimeToggles {
             dry_run: true,
             ..RuntimeToggles::default()
         });
         let live = Self::new(toggles);
-        live.loaded_mtime
-            .store(modified_nanos(path), Ordering::SeqCst);
+        live.loaded_mtime.store(mtime, Ordering::SeqCst);
         live
     }
 
@@ -647,7 +650,11 @@ impl LiveToggles {
         if mtime == self.loaded_mtime.swap(mtime, Ordering::SeqCst) {
             return None;
         }
-        let toggles = RuntimeToggles::load(path).ok()?;
+        let Ok(toggles) = RuntimeToggles::load(path) else {
+            // Tried again next time: a file that cannot be read now may be readable then.
+            self.loaded_mtime.store(0, Ordering::SeqCst);
+            return None;
+        };
         if toggles == self.snapshot() {
             return None;
         }

@@ -8,8 +8,9 @@ It imitates what such a project looks like on disk and does at run time, without
         a copy of this script inside the project (so its programs start from the project):
         - write many small note files quickly (its memory)
         - start PowerShell and cmd with hidden windows, a policy bypass and long command lines
-          that only print text, one of them naming a web address the way a spoken answer would
-          (the command guard ends that one unless the project is a trusted work folder)
+          that only print text; one runs a script from the project with a web address as its
+          text, the way a spoken answer would (the command guard ends that one unless the
+          project is a trusted work folder)
         - start a browser-automation-style child (a Python process with Playwright-like
           arguments that exits at once; no browser is started)
         - add and remove a startup entry in a startup folder INSIDE the project (never the
@@ -36,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NOTES = 300
 LONG_TEXT = "jarvis-standin " * 120  # about 1,800 characters: a long command line
 # What a spoken answer that names a web page looks like on a command line. Only printed.
-SAYS_URL = "Write-Output 'Opening https://example.com/docs for you'; Start-Sleep -Seconds 3"
+SAYS_URL = "Opening https://example.com/docs for you"
 
 
 def allowed_parents():
@@ -78,6 +79,9 @@ def create(folder: Path) -> Path:
     (project / "jarvis_standin" / "skills" / "automation.ps1").write_text(
         "Write-Output 'stand-in automation step'\n", encoding="utf-8"
     )
+    (project / "jarvis_standin" / "skills" / "say.ps1").write_text(
+        "param([string]$Text)\nWrite-Output $Text\nStart-Sleep -Seconds 3\n", encoding="utf-8"
+    )
     (project / "memory").mkdir(exist_ok=True)
     (project / "startup").mkdir(exist_ok=True)
     return project
@@ -102,7 +106,8 @@ def commands(project: Path):
             ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
              f"Write-Output '{LONG_TEXT}'"],
             ["cmd.exe", "/d", "/c", f"echo {LONG_TEXT}"],
-            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", SAYS_URL],
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+             "-File", str(project / "jarvis_standin" / "skills" / "say.ps1"), SAYS_URL],
             browser,
         ]
     return [

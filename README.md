@@ -32,10 +32,19 @@ Each can be switched off on its own in Settings > Protection.
 
 Trust your project folders: Settings > Exceptions > **Trusted work folders**, or
 `the-nex --trust-folder <folder>` as an administrator. The Nex still checks them and tells you what
-it finds, but it never stops, moves or deletes anything in them, or any program started from them.
-A whole drive, your home folder, Downloads, and Desktop or Documents themselves cannot be trusted:
-choose one project at a time. Python apps built with PyInstaller: use `--onedir`, so the app's
-files stay in your project folder instead of being unpacked into the temporary folder.
+it finds, but it never stops, moves or deletes anything in them, or any program that runs from
+them: a program kept there, or a script there that Python, Node or PowerShell runs by its full
+path. A whole drive, your home folder, Downloads, Desktop or Documents themselves, and a USB or
+network drive cannot be trusted: choose one project at a time.
+
+- Start your app with the script's full path (`python C:\code\jarvis\main.py`), not
+  `python main.py`.
+- On Windows, a command your app starts is judged on its own. Put PowerShell commands in a `.ps1`
+  file in the project and run them with `powershell -NoProfile -File <full path>`, or start
+  PowerShell without a visible window using the `CREATE_NO_WINDOW` flag instead of
+  `-WindowStyle Hidden`.
+- Python apps built with PyInstaller: use `--onedir`, so the app's files stay in your project
+  folder instead of being unpacked into the temporary folder.
 
 ## Your files
 

@@ -274,22 +274,32 @@ fn refresh_kind() -> ProcessRefreshKind {
 /// switching the guard back on must not end what the owner already had running.
 const ALREADY_RUNNING: &str = "ALERT_ONLY: already running when protection started; alert only";
 
-/// How far up a process may have been started from a trusted work folder: a script there that
-/// runs `cmd /c powershell ...` puts two programs between itself and what is judged.
+/// How far up a process may have been started from a trusted work folder (macOS only, see
+/// `is_work_process`): a script there that runs `sh -c ...` puts a program between itself and
+/// what is judged.
 const WORK_CHAIN_LEVELS: usize = 3;
 
-/// True when the process runs from one of the owner's trusted work folders, or was started (up
-/// to `WORK_CHAIN_LEVELS` up) by one that does: its program file is in one, or the script an
-/// interpreter was given is. Places, never names: a `python.exe` anywhere else, or one running a
-/// script from anywhere else, is judged as usual.
+/// True when the process runs from one of the owner's trusted work folders: the program file the
+/// system reports for it is in one, or it is an interpreter (known by that file, never by the
+/// name it was started under) told to run a script there, with nothing that loads other code
+/// first. Places, never names or what a command line claims.
+///
+/// On macOS a process started by such a process (up to `WORK_CHAIN_LEVELS` up) counts too. Not
+/// on Windows: there the program that starts a process can name any of its owner's other
+/// processes as the parent, so a parent proves nothing.
 pub(crate) fn is_work_process(cfg: &AppConfig, sys: &mut System, pid: Pid) -> bool {
     cfg.trusted.refresh();
     if cfg.trusted.places().is_empty() {
         return false;
     }
+    let levels = if cfg!(target_os = "macos") {
+        WORK_CHAIN_LEVELS
+    } else {
+        0
+    };
     let mut next = Some(pid);
     let mut child_started = u64::MAX;
-    for _ in 0..=WORK_CHAIN_LEVELS {
+    for _ in 0..=levels {
         let Some(pid) = next else {
             return false;
         };
@@ -314,61 +324,60 @@ fn work_refresh() -> ProcessRefreshKind {
     ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::OnlyIfNotSet)
         .with_exe(UpdateKind::OnlyIfNotSet)
-        .with_cwd(UpdateKind::OnlyIfNotSet)
+        .with_environ(UpdateKind::OnlyIfNotSet)
 }
 
 fn runs_from_work(cfg: &AppConfig, process: &Process) -> bool {
-    if platform::program_file(process).is_some_and(|exe| cfg.in_work_folder(&exe)) {
+    let Some(program) = platform::program_file(process) else {
+        return false;
+    };
+    if cfg.in_work_folder(&program) {
         return true;
     }
+    // The interpreter is the file that runs; its arguments are read with the same strict rules as
+    // a startup entry's: known harmless options only, then a script given by its full path.
+    let stem = crate::startup::program_stem(&program.to_string_lossy());
     let args: Vec<String> = process
         .cmd()
         .iter()
+        .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let Some(script) = script_argument(&args) else {
+    let Some(script) = crate::startup::script_of(&stem, &args) else {
         return false;
     };
-    let script = Path::new(&script);
-    match process.cwd() {
-        _ if script.is_absolute() => cfg.in_work_folder(script),
-        Some(folder) => cfg.in_work_folder(&folder.join(script)),
-        None => false,
-    }
+    let interpreter = crate::startup::base_name(&stem);
+    let script = Path::new(script);
+    !environment_loads_code(process, interpreter) && script.is_file() && cfg.in_work_folder(script)
 }
 
-/// The script an interpreter was started with: what follows `-File` for PowerShell and `/c` or
-/// `/k` for cmd, otherwise the first argument that is not an option. None for any other program
-/// (its own file is what counts) and for code given inline (`-c`, `-m`, `-e`, `-Command`).
-fn script_argument(args: &[String]) -> Option<String> {
-    let (program, rest) = args.split_first()?;
-    let name = program
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or(program)
-        .to_ascii_lowercase();
-    let stem = name.strip_suffix(".exe").unwrap_or(&name);
-    let after = |flags: &[&str]| {
-        rest.iter()
-            .position(|arg| flags.contains(&arg.to_ascii_lowercase().as_str()))
-            .and_then(|at| rest.get(at + 1))
-            .cloned()
+/// True when a setting in the process's environment makes `interpreter` load other code first.
+fn environment_loads_code(process: &Process, interpreter: &str) -> bool {
+    for entry in process.environ() {
+        let entry = entry.to_string_lossy();
+        let name = entry.split('=').next().unwrap_or_default();
+        if loads_code_before(interpreter, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A setting in a process's environment that makes this interpreter (or, for `DYLD_` and `LD_`,
+/// any program) load code from elsewhere before its script.
+fn loads_code_before(interpreter: &str, variable: &str) -> bool {
+    let variable = variable.to_ascii_uppercase();
+    let own: &[&str] = match interpreter {
+        "python" | "pythonw" => &["PYTHON"],
+        "node" | "nodejs" => &["NODE_", "ELECTRON_RUN_AS_NODE"],
+        "ruby" => &["RUBY"],
+        "perl" => &["PERL5"],
+        "powershell" | "pwsh" => &["DOTNET_STARTUP_HOOKS"],
+        _ => &["ENV", "BASH_ENV", "BASH_FUNC_", "SHELLOPTS", "ZDOTDIR"],
     };
-    match stem {
-        "powershell" | "pwsh" => after(&["-file", "-f", "/file"]),
-        "cmd" => after(&["/c", "/k"]),
-        _ if crate::startup::is_interpreter(stem) => first_operand(rest),
-        _ => None,
-    }
-}
-
-/// The first argument that is not an option, unless code is given inline before it.
-fn first_operand(rest: &[String]) -> Option<String> {
-    let inline = ["-c", "-m", "-e", "-p", "--eval"];
-    rest.iter()
-        .take_while(|arg| !inline.contains(&arg.as_str()))
-        .find(|arg| !arg.starts_with('-'))
-        .cloned()
+    let ours = own.iter().any(|p| variable.starts_with(p));
+    let anywhere = variable.starts_with("DYLD_") || variable.starts_with("LD_");
+    (ours || anywhere) && crate::startup::loads_other_code(&variable)
 }
 
 fn process_name(process: &Process) -> String {
@@ -459,6 +468,8 @@ pub struct ProcessGuard {
     known_cache: HashMap<PathBuf, (known_bad::Stamp, Option<Digest32>)>,
     /// (pid, start time) of everything running when protection started; never killed by the AI.
     baseline: HashSet<(Pid, u64)>,
+    /// What each of those ran then: one that becomes another program later (macOS `exec`) is new.
+    baseline_programs: HashMap<Pid, Program>,
     /// (pid, was already running when protection started) waiting for a binary AI scan.
     pending_ai: VecDeque<(Pid, bool)>,
     /// The Nex itself and the chain that launched it (shell, terminal, service manager).
@@ -484,6 +495,7 @@ impl ProcessGuard {
             trust_cache: HashMap::new(),
             known_cache: HashMap::new(),
             baseline: HashSet::new(),
+            baseline_programs: HashMap::new(),
             pending_ai: VecDeque::new(),
             ancestors: HashSet::new(),
             primed: false,
@@ -609,6 +621,7 @@ impl ProcessGuard {
             // What was read about a program may not hold any more by then.
             self.sys = System::new();
             self.baseline.clear();
+            self.baseline_programs.clear();
             self.telemetry.processes_watched.store(0, Ordering::Relaxed);
             return;
         }
@@ -629,6 +642,11 @@ impl ProcessGuard {
                 .processes()
                 .iter()
                 .map(|(pid, p)| (*pid, p.start_time()))
+                .collect();
+            self.baseline_programs = self
+                .seen
+                .iter()
+                .map(|(pid, (_, program))| (*pid, program.clone()))
                 .collect();
             self.primed = true;
         }
@@ -675,6 +693,13 @@ impl ProcessGuard {
         self.sys
             .process(pid)
             .is_some_and(|p| self.baseline.contains(&(pid, p.start_time())))
+    }
+
+    /// `was_running`, and still the program it ran then: on macOS a process can become another
+    /// program (`exec`) and keep its number and start time.
+    fn still_running_as_at_start(&self, pid: Pid, now: &Program) -> bool {
+        let first = self.baseline_programs.get(&pid);
+        self.was_running(pid) && first.is_some_and(|first| !first.became(now))
     }
 
     /// LotL command-line check. True when the process needs nothing more (handled, protected
@@ -819,7 +844,7 @@ impl ProcessGuard {
     ) {
         let action = if is_alert_only(pattern) {
             "ALERT_ONLY: command line is only suspicious, not conclusive; alert only".to_string()
-        } else if self.was_running(pid) {
+        } else if self.still_running_as_at_start(pid, program) {
             ALREADY_RUNNING.to_string()
         } else if is_work_process(&self.cfg, &mut self.sys, pid) {
             format!("ALERT_ONLY: {}", ai_policy::IN_WORK_FOLDER)
@@ -1555,27 +1580,53 @@ mod tests {
     }
 
     #[test]
-    fn the_script_an_interpreter_runs_is_found() {
+    fn a_powershell_script_is_found_with_its_window_hidden() {
         let args = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
-        let cases = [
-            (
-                r"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\p\a.ps1",
-                Some(r"C:\p\a.ps1"),
-            ),
-            (
-                r"C:\Windows\System32\cmd.exe /d /c C:\p\run.bat x",
-                Some(r"C:\p\run.bat"),
-            ),
-            ("python3.12 -u main.py --flag", Some("main.py")),
-            ("/usr/bin/python3 -c print(1) x.py", None),
-            ("python -m pkg x.py", None),
-            ("node --inspect server.js", Some("server.js")),
-            (r"notepad.exe C:\p\a.txt", None),
-            ("powershell.exe -Command Get-Date", None),
-        ];
-        for (line, want) in cases {
-            assert_eq!(script_argument(&args(line)).as_deref(), want, "{line}");
-        }
+        let hidden = args(r"-NoProfile -WindowStyle Hidden -File C:\p\a.ps1 hi");
+        let found = crate::startup::script_of("powershell", &hidden);
+        assert_eq!(found, Some(r"C:\p\a.ps1"));
+        // Code given inline is not a script in a place.
+        let inline = args(r"-NoProfile -Command C:\p\a.ps1");
+        assert_eq!(crate::startup::script_of("powershell", &inline), None);
+    }
+
+    #[test]
+    fn settings_that_load_other_code_count_for_their_own_interpreter() {
+        assert!(loads_code_before("python", "PYTHONPATH"));
+        assert!(loads_code_before("node", "node_options"));
+        assert!(loads_code_before("powershell", "DYLD_INSERT_LIBRARIES"));
+        assert!(!loads_code_before("powershell", "PYTHONPATH"));
+        assert!(!loads_code_before("python", "HOME"));
+        assert!(!loads_code_before("python", "PYTHONUNBUFFERED"));
+    }
+
+    #[test]
+    fn a_process_that_became_another_program_is_not_spared_as_already_running() {
+        let dir = std::env::temp_dir().join(format!("thenex-pg-exec-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cfg = AppConfig::for_base_dir(&dir);
+        cfg.ensure_dirs().unwrap();
+        let mut g = ProcessGuard::new(
+            Arc::new(cfg),
+            Arc::new(BinaryAiScanner::heuristic_only()),
+            Arc::new(Telemetry::default()),
+        );
+        let me = Pid::from_u32(std::process::id());
+        g.sys
+            .refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
+        let started = g.sys.process(me).unwrap().start_time();
+        let program = Program::of(g.sys.process(me).unwrap());
+        g.baseline.insert((me, started));
+        g.baseline_programs.insert(me, program.clone());
+        assert!(g.still_running_as_at_start(me, &program));
+        let other_file = dir.join("other-program");
+        fs::write(&other_file, b"x").unwrap();
+        let other = Program {
+            identity: platform::file_identity(&other_file),
+            path: Some(other_file),
+        };
+        assert!(!g.still_running_as_at_start(me, &other));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

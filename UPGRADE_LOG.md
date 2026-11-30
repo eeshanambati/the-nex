@@ -240,15 +240,17 @@ resolved, read with the same owner checks). Unlike never-scan, a work folder is 
 and every finding is still reported; nothing in it is stopped, moved or deleted. It is enforced
 at the choke points, so no engine can forget it: `ai_policy::spare_work` after every AI and
 known-list verdict, the zip check, and `quarantine_file` itself refuses a file in a work folder.
-Refused as too broad: a whole drive or `/Volumes/<disk>`, a home folder, Desktop, Documents or
-OneDrive themselves (a project inside them is fine), Downloads and AppData and anything in them,
-ProgramData, Program Files, the system folders and everything the never-scan list refuses. A link
+Refused as too broad: a whole drive, anything on another disk on a Mac (`/Volumes/...`) and,
+on Windows, a removable, CD/disk-image or network drive (checked when the folder is added), a
+home folder, Desktop, Documents or any OneDrive folder themselves (a project inside them is fine),
+Downloads, AppData and the Mac's Public folder and anything in them, ProgramData, Program Files,
+the system folders and everything the never-scan list refuses. A link
 inside a work folder that points elsewhere is not trusted. Nothing is trusted by name.
 CLI: `--trust-folder`, `--untrust-folder`, `--list-work-folders`. App: Settings > Exceptions.
 
 **D. Never lose a file.** A first install (or one whose old settings were set aside) starts in
 look-only mode on Windows and macOS. A settings file that exists but cannot be read means
-look-only until it can. `uninstall_mac.sh --purge` and `uninstall_win.ps1 -Purge` keep the
+look-only, and it is read again every second until it can be. `uninstall_mac.sh --purge` and `uninstall_win.ps1 -Purge` keep the
 Quarantine folder and say where it is. Quarantine was already a reversible move, never a delete.
 
 **C. False alarms fixed at the source.**
@@ -258,21 +260,39 @@ Quarantine folder and say where it is. Quarantine was already a reversible move,
   install) is reported, not ended, the same rule the AI already had.
 - Tripwire: a program is stopped only when two different decoys change within two minutes. One
   changed decoy is reported with the busiest writer named; a decoy that cannot be read is
-  reported only. A stopping hunt is never held back by the cooldown of a reporting one.
-- AI: Python and Node.js modules (`.pyd`, `.node`) are reported, never moved. They cannot start by
-  themselves, and a one-file PyInstaller build unpacks hundreds of them on every start. This is
-  a file kind, not a program name; a renamed DLL still cannot be double-clicked into running.
+  reported only. A stopping hunt is never held back by the cooldown of a reporting one, and the
+  moment The Nex ignores after rewriting a decoy now covers only that decoy, so a second decoy
+  changed in the same instant counts at once.
+- AI: Python and Node.js modules (`.pyd`, `.node`) are reported, never moved, when the file's own
+  header says it is a library (a DLL, or a Mach-O bundle or dylib). They cannot start by
+  themselves, and a one-file PyInstaller build unpacks hundreds of them on every start. A program
+  renamed to `.pyd` is still a program and is quarantined as before.
 - Not changed, on purpose: `-ExecutionPolicy Bypass` spelled out stays a non-sign; the payload
   word list stays (it catches real stagers). Work folders are the fix for a developer's own
   hidden-window scripts.
 
-**B. Process chains.** A process counts as the owner's work when its program file is in a work
-folder, or the script an interpreter was given is (`-File` for PowerShell, after `/c` for cmd,
-otherwise the first non-option argument, resolved against the process's own working folder), or
-when it was started, up to three levels up, by such a process (a Python script that runs
-`cmd /c powershell …` puts two programs in between). A parent whose start time is later than its
-child's is a reused process number and does not count. Applied to the command guard, the AI on
-running programs (and to the other copies `kill_all_with_exe` would end) and the tripwire.
+**B. Process chains (redesigned after the critic, see below).** A process counts as the owner's
+work only by facts a program cannot choose for itself:
+- the program file the system reports for it is in a work folder (a venv, a build in `dist\`, a
+  PyInstaller folder build); or
+- that program file is an interpreter (Python, Node, PowerShell, Windows Script Host, a shell;
+  known by the file that runs, never by the name it was started under) whose command line passes
+  the strict rules the startup check already uses (`startup::script_of`: only known harmless
+  options, then a script given by its full path), the script is an existing file in a work
+  folder, and nothing in its environment makes that interpreter load other code first
+  (`PYTHONPATH`, `NODE_OPTIONS`, `DYLD_INSERT_LIBRARIES` and the like); or
+- on macOS only, it was started (up to three levels up) by such a process, with start times that
+  rule out a reused process number.
+`cmd /c` never earns trust (the rest of its line can run anything), a relative script is never
+resolved against the working folder (a program can change its own), and on Windows a parent
+proves nothing (the program that starts a process can name any of its owner's processes as the
+parent). Applied to the command guard, the AI on running programs (and to the other copies
+`kill_all_with_exe` would end) and the tripwire.
+What this means for a developer on Windows: a hidden command a trusted program starts is judged
+on its own. Put the commands in a `.ps1` file in the project and run it with
+`-NoProfile -File <full path>` (trusted), or start PowerShell with the `CREATE_NO_WINDOW` flag
+instead of `-WindowStyle Hidden` (no longer a weak sign). Start Python with the script's full
+path (`python C:\...\main.py`), not `python main.py`.
 Trade-off, stated plainly: a malicious script placed inside a trusted folder (for example a
 package's install script under `node_modules`) is also only reported. Everything is still logged
 and notified.
@@ -283,3 +303,23 @@ Projects, dev, code and OneDrive with `.git`, `pyproject.toml`, `requirements.tx
 `package.json`, `Cargo.toml`, a Unity or an Unreal project). Each one is confirmed in two steps
 and approved as an administrator; nothing is trusted automatically. The panel tells PyInstaller
 users to build with `--onedir`. Look-only mode is the other preset; both are one switch.
+
+### What the independent critic found in Phase 2, and what was done
+
+The security lens finished; the compile and developer lenses were cut off when the session that
+ran them ended. Compiling is covered by CI (`cargo check`, `cargo test`, formatting) and the
+developer view by live check 15 and the final critic.
+
+| Finding | Done |
+|---|---|
+| Any program could pass as the owner's work by putting a trusted folder on its command line: the interpreter was taken from `argv[0]`, and the folder itself counted as a script | Fixed: the interpreter is known by its reported program file; the script must be an existing file, given by its full path after known harmless options only (`startup::script_of`) |
+| A program could change its working folder into a trusted one, and a relative script was resolved there | Fixed: relative scripts are never trusted |
+| On Windows a program can name a trusted process as its parent and inherit its trust | Fixed: no inherited trust on Windows; on macOS the parent is the real one |
+| `NODE_OPTIONS`, `PYTHONPATH` and similar make a trusted script's interpreter run other code first | Fixed: such settings for that interpreter (and `DYLD_`/`LD_` for any) void the trust |
+| `.pyd`/`.node` were spared by name only | Fixed: the header must say library |
+| Two decoys changed within 2 s counted as one, so a stop could wait up to 30 s | Fixed: only the decoy just rewritten is ignored |
+| On macOS a process running since start-up could `exec` into a new dangerous command and be spared | Fixed: spared only while it is still the program it was at start-up |
+| A momentary read error left look-only mode on until a setting changed | Fixed: the file is read again every second until it can be |
+| A folder on a removable, network or disk-image volume was trusted by its mount name | Fixed: refused on macOS (`/Volumes/...`) and on Windows removable, CD and network drives. Limit: a USB disk that calls itself a fixed disk is not recognised |
+| Business OneDrive (`OneDrive - <Org>`) and its Desktop and Documents could be trusted whole | Fixed |
+| The Mac's Public folder (with its Drop Box anyone can write to) could be trusted | Fixed |

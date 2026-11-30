@@ -428,6 +428,21 @@ pub fn is_trusted_binary(path: &Path) -> bool {
     is_in_trusted_root(path) || has_valid_authenticode(path)
 }
 
+/// True when `path` is on a drive that can be taken out or swapped for another under the same
+/// letter (USB stick, memory card, CD or a mounted disk image), on a network drive, or on one
+/// whose kind cannot be told.
+pub fn on_removable_or_network_drive(path: &Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    let Some(root) = path.to_str().and_then(|p| p.get(..3)) else {
+        return true;
+    };
+    let wide: Vec<u16> = root.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated drive root such as "D:\".
+    let kind = unsafe { GetDriveTypeW(wide.as_ptr()) };
+    // 0 unknown, 1 no such root, 2 removable, 4 network, 5 CD or disk image.
+    matches!(kind, 0 | 1 | 2 | 4 | 5)
+}
+
 pub fn program_file(process: &sysinfo::Process) -> Option<PathBuf> {
     process.exe().map(Path::to_path_buf)
 }

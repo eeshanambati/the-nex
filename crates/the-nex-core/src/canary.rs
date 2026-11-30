@@ -3,14 +3,14 @@ use crate::logger;
 use crate::platform;
 use crate::quarantine::{self, Severity, ThreatEvent};
 use crate::status::{CanaryStatus, Telemetry};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -288,6 +288,8 @@ pub struct CanaryManager {
     dirs: Vec<PathBuf>,
     deployed: HashSet<String>,
     self_write: Arc<AtomicU64>,
+    /// When The Nex itself last wrote each decoy (`platform::path_key`, `now_millis`).
+    written: Mutex<HashMap<String, u64>>,
     /// When the last hunt ran, and whether it could stop a program.
     last_hunt: Option<(Instant, bool)>,
     /// Decoys that changed lately (`platform::path_key`), and when.
@@ -301,6 +303,7 @@ impl CanaryManager {
             dirs: dedup_dirs(dirs),
             deployed: HashSet::new(),
             self_write: Arc::new(AtomicU64::new(0)),
+            written: Mutex::default(),
             last_hunt: None,
             recent: Vec::new(),
         }
@@ -376,7 +379,18 @@ impl CanaryManager {
             platform::set_hidden_file(path);
         }
         self.self_write.store(now_millis(), Ordering::SeqCst);
+        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        written.insert(platform::path_key(path), now_millis());
         result
+    }
+
+    /// True for a decoy The Nex itself rewrote a moment ago: the change seen is its own. Only that
+    /// decoy: ransomware changes several within milliseconds, and each one counts.
+    fn just_written(&self, canary: &Path) -> bool {
+        let written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = platform::path_key(canary);
+        let at = written.get(&key).copied().unwrap_or(0);
+        self.in_cooldown() && now_millis().saturating_sub(at) < SELF_WRITE_COOLDOWN_MS
     }
 
     /// Takes our own unchanged decoys out of folders that were put on the never-scan list.
@@ -427,13 +441,10 @@ impl CanaryManager {
     }
 
     pub fn handle_fs_event(&mut self, path: &Path) {
-        if self.in_cooldown() {
-            return;
-        }
         let Some((canary, index)) = self.resolve(path) else {
             return;
         };
-        if !canary.parent().is_some_and(is_real_dir) {
+        if self.just_written(&canary) || !canary.parent().is_some_and(is_real_dir) {
             return;
         }
         let state = check_canary(&canary, index);
@@ -786,6 +797,24 @@ mod tests {
         let again = manager.note_change(&dir.join("a"));
         assert_eq!(again, 1, "the same decoy again");
         assert_eq!(manager.note_change(&dir.join("b")), BULK_DECOYS);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_decoy_just_rewritten_is_held_back() {
+        let dir = temp_dir();
+        let cfg = Arc::new(AppConfig::for_base_dir(&dir.join("base")));
+        let mut manager = CanaryManager::new(cfg, vec![dir.clone()]);
+        assert_eq!(manager.deploy_all(), CANARY_FILE_NAMES.len());
+        let (first, index) = manager.deployed_canaries()[0].clone();
+        let (second, _) = manager.deployed_canaries()[1].clone();
+        assert!(manager.just_written(&first));
+        assert!(manager.just_written(&second));
+        manager.written.lock().unwrap().clear();
+        manager.write_canary(&first, index).unwrap();
+        assert!(manager.just_written(&first));
+        // Another decoy's change counts at once.
+        assert!(!manager.just_written(&second));
         let _ = fs::remove_dir_all(&dir);
     }
 

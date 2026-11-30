@@ -59,8 +59,19 @@ Get-Process -Name 'the-nex', 'the-nex-gui' -ErrorAction SilentlyContinue | Stop-
 
 if ($Purge) {
     if (Test-Path -LiteralPath $InstallDir) {
-        Remove-Item -LiteralPath $InstallDir -Recurse -Force
-        Write-Host "Deleted $InstallDir"
+        # Quarantined files are someone's files: -Purge deletes everything else and keeps them.
+        $Kept = Join-Path $InstallDir 'Quarantine'
+        if ((Test-Path -LiteralPath $Kept) -and (Get-ChildItem -LiteralPath $Kept -Force | Select-Object -First 1)) {
+            Get-ChildItem -LiteralPath $InstallDir -Force |
+                Where-Object { $_.FullName -ne $Kept } |
+                Remove-Item -Recurse -Force
+            Write-Host "Deleted $InstallDir except $Kept : the files The Nex set aside are kept."
+            Write-Host 'Delete that folder yourself once you no longer need them.'
+        }
+        else {
+            Remove-Item -LiteralPath $InstallDir -Recurse -Force
+            Write-Host "Deleted $InstallDir"
+        }
     }
 }
 else {

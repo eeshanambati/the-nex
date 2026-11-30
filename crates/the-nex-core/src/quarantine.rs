@@ -573,6 +573,13 @@ pub fn quarantine_file(
             format!("{} is on the never-scan list", original_path.display()),
         ));
     }
+    // Nor is a file in one of the owner's trusted work folders.
+    if cfg.in_work_folder(&original_path) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is in a trusted work folder", original_path.display()),
+        ));
+    }
     let id = new_id();
     let quarantined_path = cfg.quarantine_dir.join(format!(
         "{id}_{}{QUARANTINE_SUFFIX}",

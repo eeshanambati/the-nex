@@ -45,7 +45,14 @@ else
   echo "warning: ${MODEL} is missing; the daemon will fall back to heuristic scoring" >&2
 fi
 
+# Nothing destructive by default: a first install starts in Look-only mode (dry run). It reports
+# what it finds and never stops, moves or deletes anything; switch it off in Settings when ready.
+look_only_if_new() {
+  [[ -f "${DATA_DIR}/settings.json" ]] || "${BIN}" --set dry_run=on >/dev/null
+}
+look_only_if_new
 "${BIN}" --install
+look_only_if_new
 
 echo
 launchctl print system/com.thenex.edr 2>/dev/null \

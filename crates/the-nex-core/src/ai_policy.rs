@@ -13,6 +13,8 @@
 //!     started) and a score of at least KILL_CONFIDENCE.
 //!  7. Dry-run always wins: the action is reported, never performed.
 //!  8. Every action carries a non-empty explanation, else it is downgraded to an alert.
+//!  9. In one of the owner's trusted work folders, every engine only reports (`spare_work`).
+//!     That list is kept like the never-scan list: only an administrator can change it.
 
 use crate::platform;
 use std::path::{Path, PathBuf};
@@ -272,6 +274,45 @@ pub fn decide(req: &Request<'_>) -> Action {
             } else {
                 Action::TerminateAndQuarantine
             }
+        }
+    }
+}
+
+/// Why nothing is done to a finding in one of the owner's trusted work folders.
+pub const IN_WORK_FOLDER: &str = "in one of your trusted work folders: reported, nothing done";
+
+/// Rule 9, applied after `decide` by every engine: a finding in one of the owner's trusted work
+/// folders is reported and never acted on. `in_work` is asked only when there is something to
+/// spare, so the usual case costs nothing.
+pub fn spare_work(action: Action, in_work: impl FnOnce() -> bool) -> Action {
+    match action {
+        Action::Ignore | Action::Alert(_) => action,
+        _ if in_work() => Action::Alert(IN_WORK_FOLDER),
+        _ => action,
+    }
+}
+
+#[cfg(test)]
+mod work_folder_tests {
+    use super::*;
+
+    #[test]
+    fn a_finding_in_a_work_folder_is_only_reported() {
+        for acting in [
+            Action::Quarantine,
+            Action::TerminateAndQuarantine,
+            Action::WouldQuarantine,
+            Action::WouldTerminateAndQuarantine,
+        ] {
+            assert_eq!(spare_work(acting, || true), Action::Alert(IN_WORK_FOLDER));
+            assert_eq!(spare_work(acting, || false), acting);
+        }
+    }
+
+    #[test]
+    fn nothing_to_spare_does_not_look_the_folder_up() {
+        for quiet in [Action::Ignore, Action::Alert("x")] {
+            assert_eq!(spare_work(quiet, || panic!("looked up")), quiet);
         }
     }
 }

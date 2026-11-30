@@ -802,6 +802,19 @@ pub fn detection_details(
     details
 }
 
+/// Python and Node.js modules: loaded by an interpreter, they cannot start by themselves, and
+/// developer tools unpack hundreds of unsigned ones (a one-file PyInstaller build does so in the
+/// temporary folder on every start). The AI reports them and never moves them.
+const NATIVE_MODULE_EXTENSIONS: &[&str] = &["pyd", "node"];
+pub const NATIVE_MODULE: &str = "a Python or Node.js module, which cannot start by itself";
+
+fn is_native_module(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        let ext = ext.to_string_lossy().to_ascii_lowercase();
+        NATIVE_MODULE_EXTENSIONS.contains(&ext.as_str())
+    })
+}
+
 /// Scores an untrusted binary and, if it crosses the threshold, lets `ai_policy` decide what
 /// may happen (quarantine, dry-run record, or alert only). None when the file is trusted or
 /// not a parseable executable.
@@ -848,6 +861,14 @@ pub fn scan_and_respond(
         explanation: &details,
         data_dir: &cfg.base_dir,
     });
+    let action = ai_policy::spare_work(action, || cfg.in_work_folder(path));
+    let module = is_native_module(path);
+    let action = match action {
+        ai_policy::Action::Quarantine | ai_policy::Action::WouldQuarantine if module => {
+            ai_policy::Action::Alert(NATIVE_MODULE)
+        }
+        other => other,
+    };
     let restored =
         action != ai_policy::Action::Ignore && quarantine::was_restored(cfg, path, digest);
     let action = match action {
@@ -1212,5 +1233,18 @@ mod tests {
         );
         assert!(profile.section_count > 0 && profile.max_section_entropy > 0.0);
         assert!(profile.import_count > 0, "{profile:?}");
+    }
+}
+
+#[cfg(test)]
+mod module_tests {
+    use super::*;
+
+    #[test]
+    fn python_and_node_modules_are_known_by_their_kind() {
+        assert!(is_native_module(Path::new("_MEI123/x.cp312-win_amd64.pyd")));
+        assert!(is_native_module(Path::new("build/Release/addon.NODE")));
+        assert!(!is_native_module(Path::new("setup.exe")));
+        assert!(!is_native_module(Path::new("pyd")));
     }
 }

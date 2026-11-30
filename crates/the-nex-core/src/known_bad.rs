@@ -255,13 +255,14 @@ pub fn is_listed_type(path: &Path, is_program_or_archive: bool) -> bool {
 /// What to do about a match. The same guardrails as the AI's verdicts (`ai_policy::decide`),
 /// with the match treated as full confidence: dry run only reports; OS-critical paths and The
 /// Nex's own files are alert-only; a program that was already running when protection started
-/// is never stopped. One addition: a file the OS vendor itself signed is alert-only, because a
-/// wrong list entry that quarantined a system component would break the machine.
+/// is never stopped; a match in one of the owner's trusted work folders is only reported. One
+/// addition: a file the OS vendor itself signed is alert-only, because a wrong list entry that
+/// quarantined a system component would break the machine.
 pub fn decide(cfg: &AppConfig, path: &Path, target: Target, details: &str) -> Action {
     if platform::is_os_vendor_signed(path) {
         return Action::Alert("signed by the operating system vendor; alert only");
     }
-    ai_policy::decide(&Request {
+    let action = ai_policy::decide(&Request {
         path,
         score: 1.0,
         threshold: cfg.ai_threshold,
@@ -270,7 +271,8 @@ pub fn decide(cfg: &AppConfig, path: &Path, target: Target, details: &str) -> Ac
         target,
         explanation: details,
         data_dir: &cfg.base_dir,
-    })
+    });
+    ai_policy::spare_work(action, || cfg.in_work_folder(path))
 }
 
 /// Looks one file up and, on a match, responds (quarantine unless a guardrail or dry run says

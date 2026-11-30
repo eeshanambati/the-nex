@@ -52,8 +52,8 @@
       <h2>Sent to Supabase (hosted service)</h2>
       <ul>
         <li><b>Account (Supabase Auth):</b> your email, a hash of your password, and authentication logs that include your IP address and user agent.</li>
-        <li><b>Devices table:</b> device id, device name, platform, app version and a status summary: online, dry run, number of engines on, and counts of threats, quarantined files and canaries. Updated every 60 seconds while the app is running and you are signed in. No file paths or event details are included.</li>
-        <li><b>Device commands:</b> the command you send to a device (quick scan or canary check), its status and a small result summary.</li>
+        <li><b>Devices table:</b> device id, device name, platform, app version and a status summary: online, Look-only mode (dry run), number of protections on, and counts of threats, quarantined files and decoy files. Updated every 60 seconds while the app is running and you are signed in. No file paths or event details are included.</li>
+        <li><b>Device commands:</b> the command you send to a device (quick scan or decoy file check), its status and a small result summary.</li>
         <li><b>Network metadata:</b> while you are signed in the app contacts Supabase every 15 seconds and every 60 seconds, which reveals your IP address and activity times to Supabase.</li>
       </ul>
     </section>

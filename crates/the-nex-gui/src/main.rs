@@ -136,7 +136,10 @@ fn prompt_text(args: &[&str], subject: &str) -> String {
     let action = match args.first().copied() {
         Some("--install") => "install its background protection service".to_string(),
         Some("--uninstall") => "REMOVE its background protection service".to_string(),
-        Some("--set") => format!("change an engine setting ({})", args[1..].join(" ")),
+        Some("--set") => match args.get(1).and_then(|value| value.split_once('=')) {
+            Some((key, state)) => format!("set {} to {state}", setting_name(key)),
+            None => format!("change a setting ({})", args[1..].join(" ")),
+        },
         Some("--quick-scan") => "run a quick scan".to_string(),
         Some("--restore") => "restore a file from quarantine".to_string(),
         Some("--allow" | "--allow-event") => {
@@ -155,11 +158,30 @@ fn prompt_text(args: &[&str], subject: &str) -> String {
         }
         Some("--never-scan-file") => format!("never scan one file again. It is {subject}"),
         Some("--scan-again") => format!("start scanning one place again. It is {subject}"),
+        Some("--trust-folder") => {
+            format!("trust one work folder: report what is in it, never act on it. It is {subject}")
+        }
+        Some("--untrust-folder") => format!("stop trusting one work folder. It is {subject}"),
         Some("--delete") => "permanently delete a quarantined file".to_string(),
         Some("--rearm-canaries") => "re-create its ransomware decoy files".to_string(),
         _ => format!("run: the-nex {}", args.join(" ")),
     };
     format!("The Nex wants to {action}.")
+}
+
+/// The plain name of a `--set` setting, for the administrator prompt.
+#[cfg(any(target_os = "macos", test))]
+fn setting_name(key: &str) -> &str {
+    match key {
+        "known_bad" => "the Known threats check",
+        "zip_bomb" => "the Compressed file check",
+        "bin_ai" => "the New program check (AI)",
+        "process_guard" => "the Sneaky command guard",
+        "canary" => "the Ransomware tripwire",
+        "dry_run" => "Look-only mode (dry run)",
+        "scan_schedule" => "the scheduled scan",
+        other => other,
+    }
 }
 
 /// Runs `the-nex <args>` through the OS administrator prompt.
@@ -674,7 +696,7 @@ fn audit(cfg: &AppConfig, threat_type: &str, action: &str, meta: &QuarantineMeta
     );
 }
 
-const CAUGHT_AGAIN: &str = "It stays there unless it is on the known-malware list. A copy somewhere else can be caught again; to allow it anywhere, use Restore and always allow instead.";
+const CAUGHT_AGAIN: &str = "It stays there unless it is on the Known threats list. A copy somewhere else can be caught again; to allow it anywhere, use Restore and always allow instead.";
 
 #[tauri::command]
 async fn restore_quarantine(id: String) -> Result<String, String> {
@@ -873,7 +895,8 @@ fn typed_path(text: &str, home: Option<&Path>) -> PathBuf {
         .iter()
         .find_map(|q| text.strip_prefix(*q)?.strip_suffix(*q))
         .unwrap_or(text);
-    match (text.strip_prefix("~/"), home) {
+    let rest = text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\"));
+    match (rest, home) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(text),
     }
@@ -883,7 +906,7 @@ fn typed_path(text: &str, home: Option<&Path>) -> PathBuf {
 #[tauri::command]
 async fn find_never_scan(path: String) -> Result<SkippedPlace, String> {
     blocking(move || {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = std::env::var_os(HOME_VAR).map(PathBuf::from);
         skiplist::resolve(&typed_path(&path, home.as_deref()))
     })
     .await
@@ -970,7 +993,7 @@ fn list_work_folders() -> Result<Vec<SkippedPlace>, String> {
 #[tauri::command]
 async fn find_work_folder(path: String) -> Result<SkippedPlace, String> {
     blocking(move || {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = std::env::var_os(HOME_VAR).map(PathBuf::from);
         let place = typed_path(&path, home.as_deref());
         skiplist::resolve_for(skiplist::Places::WorkFolders, &place)
     })
@@ -986,6 +1009,11 @@ async fn trust_work_folder(path: String) -> Result<String, String> {
         // Only the very folder that was confirmed.
         if place.path != path {
             return Err("That folder changed since you chose it. Choose it again.".to_string());
+        }
+        // The running service must know the list, or the folder would look trusted and not be.
+        let status = fresh_status(&config());
+        if status.is_some_and(|s| !s.can_trust_folders) {
+            return Err(OLDER_SERVICE.to_string());
         }
         let work = skiplist::Places::WorkFolders;
         let add = |cfg: &AppConfig| skiplist::add_to(work, cfg, Path::new(&path), true);
@@ -1015,6 +1043,9 @@ const PROJECT_MARKERS: &[&str] = &[
     "Cargo.toml",
     "ProjectSettings",
 ];
+const OLDER_SERVICE: &str =
+    "The running background service is older than this app. Reinstall it from Settings first.";
+
 #[cfg(windows)]
 const HOME_VAR: &str = "USERPROFILE";
 #[cfg(not(windows))]
@@ -1378,6 +1409,12 @@ mod tests {
             prompt_text(&["--quick-scan"], ""),
             "The Nex wants to run a quick scan."
         );
+        assert_eq!(
+            prompt_text(&["--set", "process_guard=off"], ""),
+            "The Nex wants to set the Sneaky command guard to off."
+        );
+        let trust = prompt_text(&["--trust-folder", "/Users/me/code"], "/Users/me/code");
+        assert!(trust.contains("never act on it") && trust.ends_with("/Users/me/code."));
         // The long name is cut, and the real hash stays in front of it.
         let long = allowlist::describe(&"n".repeat(500), &"ab".repeat(32));
         assert!(long.len() < 120 && long.starts_with("SHA-256 abababababababab,"));

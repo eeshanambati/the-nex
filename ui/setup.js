@@ -72,7 +72,7 @@
     } else if (off.length) {
       Object.assign(protection, { state: "todo", text: `Switched off: ${off.join(", ")}. Turn ${off.length === 1 ? "it" : "them"} on in Protection, or that protection is missing.` });
     } else if (toggles.bin_ai_enabled && d.model_loaded === false) {
-      Object.assign(protection, { state: "todo", text: "The check of new programs is switched on, but its model is not loaded, so that check is not working. Restarting or reinstalling the service usually fixes it." });
+      Object.assign(protection, { state: "todo", text: "The New program check (AI) is switched on, but its model is not loaded, so that check is not working. Restarting or reinstalling the service usually fixes it." });
     } else if (toggles.bin_ai_enabled && d.model_loaded !== true) {
       Object.assign(protection, { state: "unknown", text: "Look-only mode is off, but whether the AI model is loaded could not be read." });
     } else {

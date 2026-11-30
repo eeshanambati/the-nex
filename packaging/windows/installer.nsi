@@ -51,7 +51,7 @@ VIAddVersionKey "LegalCopyright" "${APPNAME}"
 !define MUI_ICON "${SRCDIR}\icon.ico"
 !define MUI_UNICON "${SRCDIR}\icon.ico"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_TITLE "The Nex is installed and protecting this PC"
+!define MUI_FINISHPAGE_TITLE "The Nex is installed"
 !define MUI_FINISHPAGE_TEXT "The background service is running and the tray icon has started.$\r$\n$\r$\nA first install starts in Look-only mode (dry run): The Nex tells you what it finds but never stops, moves or deletes anything. Switch it off in Settings when you are ready."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open The Nex"

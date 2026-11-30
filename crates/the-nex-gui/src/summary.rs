@@ -444,6 +444,29 @@ struct Input<'a> {
     who: Identity,
 }
 
+/// The same counts under the words the app uses; the log and the tallies keep the codes.
+fn worded(rows: &BTreeMap<String, u64>, word: fn(&str) -> String) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (key, n) in rows {
+        *out.entry(word(key)).or_insert(0) += n;
+    }
+    out
+}
+
+fn kind_words(key: &str) -> String {
+    the_nex_core::quarantine::plain_threat(key).to_string()
+}
+
+fn action_words(key: &str) -> String {
+    match key {
+        "DRY_RUN" => "Look-only mode: nothing done".to_string(),
+        "ALERT_ONLY" | "ALERT_RAISED" => "Reported only".to_string(),
+        "QUARANTINED" => "Moved to quarantine".to_string(),
+        "TERMINATED" => "Stopped".to_string(),
+        other => other.to_string(),
+    }
+}
+
 fn counts_table(
     rows: &BTreeMap<String, u64>,
     heading: &str,
@@ -638,7 +661,7 @@ table{{border-collapse:collapse}}td{{padding:.2rem 1rem .2rem 0}}td.n{{text-alig
 <h2>What this report cannot tell you</h2><ul>\
 <li>{}</li>\
 <li>Only events The Nex wrote down are counted. While the background service is stopped nothing is watched and nothing is recorded.</li>\
-<li>A scan only looks at the folders it names. The AI check can flag a harmless program, and no scanner finds everything.</li>\
+<li>A scan only looks at the folders it names. The New program check (AI) can flag a harmless program, and no scanner finds everything.</li>\
 <li>Quick scans you start can move files to quarantine. Full scans and scheduled scans only report.</li>\
 <li>{}</li>\
 <li>This file was made on this computer and nothing was sent anywhere.</li></ul>\
@@ -658,8 +681,18 @@ table{{border-collapse:collapse}}td{{padding:.2rem 1rem .2rem 0}}td.n{{text-alig
         },
         t.events,
         t.threats,
-        counts_table(&t.by_type, "By kind of event", i.include_folders, &i.who),
-        counts_table(&t.by_action, "By what The Nex did", i.include_folders, &i.who),
+        counts_table(
+            &worded(&t.by_type, kind_words),
+            "By kind of event",
+            i.include_folders,
+            &i.who,
+        ),
+        counts_table(
+            &worded(&t.by_action, action_words),
+            "By what The Nex did",
+            i.include_folders,
+            &i.who,
+        ),
         esc(&history),
         if i.include_folders {
             "Folder names are included, with your account name removed."

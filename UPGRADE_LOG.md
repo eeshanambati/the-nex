@@ -306,9 +306,7 @@ users to build with `--onedir`. Look-only mode is the other preset; both are one
 
 ### What the independent critic found in Phase 2, and what was done
 
-The security lens finished; the compile and developer lenses were cut off when the session that
-ran them ended. Compiling is covered by CI (`cargo check`, `cargo test`, formatting) and the
-developer view by live check 15 and the final critic.
+Three lenses: security, compile and correctness, and "does it protect a developer's work".
 
 | Finding | Done |
 |---|---|
@@ -323,3 +321,42 @@ developer view by live check 15 and the final critic.
 | A folder on a removable, network or disk-image volume was trusted by its mount name | Fixed: refused on macOS (`/Volumes/...`) and on Windows removable, CD and network drives. Limit: a USB disk that calls itself a fixed disk is not recognised |
 | Business OneDrive (`OneDrive - <Org>`) and its Desktop and Documents could be trusted whole | Fixed |
 | The Mac's Public folder (with its Drop Box anyone can write to) could be trusted | Fixed |
+| Python `-X utf8`, `-W ignore`, `node -r x`: an option's value was taken as the script (compile lens) | Fixed with the strict parser: such a line is not trusted by script (it may still be trusted by its program file) |
+| An interpreter outside the project (a uv-managed `python.exe`) could be quarantined while a trusted project runs on it | Fixed: when a work copy was left running, the file is not moved (`NOT_QUARANTINED`) |
+| The app's own Install button, and the Windows installer for its first seconds, ran without look-only mode | Fixed: `--install` writes look-only settings before the service starts when there are none |
+| A planted `trusted_folders.json` survived the fresh-data set-aside | Fixed: it is set aside with the other lists |
+| On Windows the app said a folder was trusted even when the running service was too old to read the list | Fixed: refused with "older than this app, reinstall it" |
+| A project folder dropped on the Exceptions page went to Never scan | Fixed: a folder that can be a work folder goes to Trusted work folders; anything else to Never scan; both are confirmed |
+| `~\` and `~/` did not work on Windows; the Mac administrator prompt showed a raw command for trusting | Fixed |
+| Not fixed: a one-file PyInstaller build's unpacked DLLs in the temporary folder can still be quarantined (the temporary folder cannot be trusted) | Stated in the panel and the README: build with `--onedir` |
+| Not fixed: debugger launchers (`debugpy`, `pydevd`) and `python -m` are not recognised as the project's script | Stated: start the script by its full path |
+
+## Phase 3: plain language
+
+The five checks are now the Known threats check, the Compressed file check, the New program check
+(AI), the Sneaky command guard and the Ransomware tripwire. Each has one plain sentence, with its
+technical name underneath, on the Protection page, and the same names are used in the setup list,
+the help assistant, the file check, the summary report, the menu bar, the Windows tray and the
+website. Dry run is "Look-only mode (dry run)". Desktop notifications, the tray tooltip and the
+summary report now say what happened in words ("Look-only mode, nothing done", "Moved to
+quarantine") instead of codes; the event log keeps the codes. The README is short and plain and
+lists what The Nex cannot do; the long technical README came back as `docs/TECHNICAL.md` (the
+round-1 note above says it was gone; it is not any more). INSTALL.md says a first install is
+look-only and explains trusted work folders.
+
+### What the independent critic found in Phase 3, and what was done
+
+Two lenses: plain names everywhere, and is the README true.
+
+| Finding | Done |
+|---|---|
+| Old names left: Windows tray "Protected (dry run)", website, notifications and tooltip codes, "known-malware list" in Restore and file-check messages, setup list, Home, Never-scan text, privacy page, summary report, help assistant, Computers page, menu bar, service description, installer title, INSTALL.md | Fixed |
+| Home card said "Stopped" in look-only mode | Fixed: it says "Found" |
+| README pointed at v0.4.1, which has none of this | Fixed: says these come in the next release |
+| README said only a Full Scan looks outside the watched folders; the AI stops new programs anywhere | Fixed |
+| README left out the online account and what it sends | Fixed |
+| README said a list of known threats could be installed; it cannot | Fixed |
+| README said no detection rate was measured; EMBER2024 rates are in docs/TECHNICAL.md | Fixed: points there, and says no real-computer rate exists |
+| README left out: programs already running are only reported, nothing is blocked before it runs, Full Disk Access on a Mac, full command paths, which folders cannot be trusted | Fixed |
+| Purge kept only a folder named exactly `Quarantine` | Fixed: every `Quarantine*` folder with files is kept |
+| Kept on purpose: event-type labels in the Activity list ("Dangerous command", "Trick zip file") | They name what happened, not a check |

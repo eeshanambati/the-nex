@@ -348,7 +348,7 @@ function typeClass(type) {
 
 function actionLabel(action) {
   const text = String(action || "");
-  if (text.startsWith("DRY_RUN")) return "Only watched";
+  if (text.startsWith("DRY_RUN")) return "Look-only (nothing done)";
   if (text.includes("QUARANTINE_FAILED") || text === "TERMINATE_FAILED") return "Failed";
   if (text.startsWith("TERMINATED") && text.includes("QUARANTINED")) return "Stopped and held";
   if (text.startsWith("QUARANTINED")) return "Held";
@@ -468,10 +468,10 @@ function focusEngine(engine) {
 /** The five checks: plain name, one plain sentence, and the name used in the code and logs. */
 const ENGINE_NAMES = [
   ["known_bad", "Known threats check", "Compares every file and program with a list of malware that is already known.", "known-malware list (known_bad)"],
-  ["zip_bomb", "Compressed file check", "Spots zip and other compressed files built to fill up the computer, before anything opens them.", "zip-bomb check (zip_bomb)"],
+  ["zip_bomb", "Compressed file check", "Spots zip files (and zip-based ones such as .jar or .docx) built to fill up the computer, before anything opens them.", "zip-bomb check (zip_bomb)"],
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
-  ["canary", "Ransomware tripwire", "Hidden decoy files: when several change at once, The Nex stops the program changing them.", "canary files (canary)"],
+  ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app is only reported).", "canary files (canary)"],
 ];
 
 function buildEngineRows() {
@@ -538,6 +538,7 @@ function renderDashboard(d) {
   setCount($("stat-scanned"), d.scanned);
   setCount($("stat-threats"), d.threats_detected);
   // In dry run nothing is stopped: say what actually happened.
+  $("stat-threats-label").textContent = d.dry_run ? "Found" : "Stopped";
   $("stat-threats-sub").textContent = d.dry_run ? "threats found; look-only mode stopped none" : "threats found and dealt with";
   setCount($("stat-quarantined"), d.quarantined);
   renderProtection(d);
@@ -608,7 +609,7 @@ function protectionItems(d) {
     { ok: d.daemon.online, text: "The background service is off", goto: "settings" },
     { ok: on === 5, text: `${on} of 5 protections are on`, goto: "engines" },
     ...(t.known_bad_enabled ? [{ ok: Boolean(d.known_bad && d.known_bad.loaded), text: "Known threats check: no list of known malware installed", goto: "engines" }] : []),
-    { ok: Boolean(d.model_loaded), text: "The risk score model is not loaded", goto: "engines", focus: "bin_ai" },
+    { ok: Boolean(d.model_loaded), text: "New program check (AI): its model is not loaded", goto: "engines", focus: "bin_ai" },
     { ok: decoys > 0 && d.canaries_intact === decoys, text: `${d.canaries_intact} of ${decoys} decoy files in place`, goto: "canaries" },
     { ok: !d.dry_run, text: "Look-only mode is on: nothing is stopped", goto: "engines" },
   ];
@@ -1143,11 +1144,25 @@ function takeDrop(paths) {
     notice("Drop one folder or file at a time.", true);
     return true;
   }
-  $("skip-path").value = paths[0];
-  showSkipChoice(null);
-  $("skip-path").scrollIntoView({ block: "center" });
-  $("skip-form").requestSubmit();
+  routeDrop(paths[0]);
   return true;
+}
+
+/** A dropped folder that can be a trusted work folder goes there, which is what a developer means;
+ * a file, or a place too broad to trust, goes to the "Never scan" box. Either is confirmed first. */
+async function routeDrop(path) {
+  let work = false;
+  try {
+    await call("find_work_folder", { path });
+    work = true;
+  } catch (_) {
+    work = false;
+  }
+  const [input, form] = work ? ["work-path", "work-form"] : ["skip-path", "skip-form"];
+  (work ? showWorkChoice : showSkipChoice)(null);
+  $(input).value = path;
+  $(input).scrollIntoView({ block: "center" });
+  $(form).requestSubmit();
 }
 
 /* ---- Scheduled scan and summary report (Settings) ------------------------------------------ */

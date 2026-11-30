@@ -635,7 +635,7 @@ def check_file_report():
     problems = []
     if code != 0 or bomb_json.get("verdict") != "suspicious" or "archive" not in bomb_json.get("checks", []):
         problems.append(f"bomb not reported: {bomb_json}")
-    if listed_json.get("verdict") != "suspicious" or "known-malware list" not in " ".join(listed_json.get("reasons", [])):
+    if listed_json.get("verdict") != "suspicious" or "Known threats list" not in " ".join(listed_json.get("reasons", [])):
         problems.append(f"listed decoy not reported: {listed_json}")
     # Only the list could look at a text file: not on the list is not "nothing found".
     if note_json.get("verdict") != "not_scanned" or note_json.get("checks") != ["list"]:

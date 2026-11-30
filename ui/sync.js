@@ -265,7 +265,7 @@
     if (st.dry_run) return ["Look-only", "amber"];
     const total = st.engines_total || 4;
     if (st.engines_on === total) return ["Protected", "green"];
-    return [st.engines_on + " of " + total + " engines on", st.engines_on ? "amber" : "red"];
+    return [st.engines_on + " of " + total + " protections on", st.engines_on ? "amber" : "red"];
   }
   function commandLine(c) {
     const r = c.result || {};
@@ -352,7 +352,7 @@
         button("Save", "save:" + d.id, () => saveRename(d)),
         button("Cancel", "cancel:" + d.id, () => { ui.editing = null; render("rename:" + d.id); }));
     } else {
-      for (const [cmd, label] of [["quick_scan", "Run quick scan"], ["verify_canaries", "Verify canaries"]]) {
+      for (const [cmd, label] of [["quick_scan", "Run quick scan"], ["verify_canaries", "Check decoy files"]]) {
         actions.append(button(label, cmd + ":" + d.id, async () => {
           inflight.add(d.id); msgs.delete(d.id);
           const r = await sendCommand(d.id, cmd);

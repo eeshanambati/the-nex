@@ -70,10 +70,10 @@
     const t = String(action || "");
     if (t.startsWith("DRY_RUN")) return "Look-only mode (nothing moved)";
     if (t.includes("QUARANTINE_FAILED") || t === "TERMINATE_FAILED") return "Failed";
-    if (t.startsWith("TERMINATED") && t.includes("QUARANTINED")) return "Terminated and quarantined";
+    if (t.startsWith("TERMINATED") && t.includes("QUARANTINED")) return "Stopped and quarantined";
     if (t.startsWith("QUARANTINED")) return "Quarantined";
-    if (t.startsWith("TERMINATED")) return "Terminated";
-    if (t === "ALERT_RAISED") return "Alerted";
+    if (t.startsWith("TERMINATED")) return "Stopped";
+    if (t === "ALERT_RAISED") return "Told you";
     return clip(t.split(/[\s=]/)[0].replace(/_/g, " ").toLowerCase(), 30) || "unknown";
   }
 
@@ -167,14 +167,14 @@
     const intact = Number(dash.canaries_intact) || 0;
     let head;
     if (dash.dry_run) head = "Partly. The service is online, but Look-only mode (dry run) is on: The Nex tells you what it finds but never stops, moves or deletes anything.";
-    else if (off.length) head = `Mostly. The service is online and blocking, but ${plural(off.length, "engine")} ${off.length === 1 ? "is" : "are"} off.`;
-    else head = "Yes. The service is online and all engines are watching.";
+    else if (off.length) head = `Mostly. The service is online and blocking, but ${plural(off.length, "protection")} ${off.length === 1 ? "is" : "are"} off.`;
+    else head = "Yes. The service is online and every protection is on.";
     const lines = [
       "Service: online",
       dash.dry_run ? "Mode: look-only (dry run), nothing is stopped" : "Mode: blocking threats",
       `Protections: ${ENGINES.length - off.length} of ${ENGINES.length} on${off.length ? ` (off: ${off.join(", ")})` : ""}`,
       `Decoy files: ${intact} of ${canaries} intact`,
-      dash.model_loaded ? "AI model: loaded (on device)" : "AI model: not loaded, using the heuristic fallback",
+      dash.model_loaded ? "AI model: loaded (on device)" : "AI model: not loaded, so a simpler built-in check is used",
       `Quarantined files: ${Number(dash.quarantined) || 0}`,
     ];
     return { parts: [head, { ul: lines }], buttons: [go("Open Protection", "engines")] };
@@ -217,7 +217,7 @@
   });
 
   function aiAnswer(dash) {
-    const live = dash && typeof dash.model_loaded === "boolean" ? (dash.model_loaded ? "The model is loaded right now." : "The model is not loaded, so a simple heuristic is used instead.") : null;
+    const live = dash && typeof dash.model_loaded === "boolean" ? (dash.model_loaded ? "The model is loaded right now." : "The model is not loaded, so a simpler built-in check is used instead.") : null;
     const parts = [
       "A small model runs on this computer. Nothing is sent over the network.",
       "It looks at features of a new file or running program and scores how malware-like it is. When it flags something, the event carries an explanation string listing what it noticed.",

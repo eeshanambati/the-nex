@@ -159,8 +159,8 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
 pub fn notification_title(event: &ThreatEvent) -> String {
     format!(
         "The Nex: {} ({})",
-        event.threat_type,
-        event.severity.as_str()
+        plain_threat(&event.threat_type),
+        event.severity.as_str().to_lowercase()
     )
 }
 
@@ -168,8 +168,42 @@ pub fn notification_body(event: &ThreatEvent) -> String {
     format!(
         "{}\n{}",
         truncate_chars(&event.target, 120),
-        truncate_chars(&event.action_taken, 120)
+        truncate_chars(&plain_action(&event.action_taken), 120)
     )
+}
+
+/// What the app calls a kind of event; the log keeps the code.
+pub fn plain_threat(threat_type: &str) -> &str {
+    match threat_type {
+        "KNOWN_MALWARE" => "Known malware",
+        "ZIP_BOMB" => "Trick zip file",
+        "MALWARE_AI" => "Risky program",
+        "MALWARE_AI_PROCESS" => "Risky running program",
+        "LOTL_SCRIPT" => "Dangerous command",
+        "RANSOMWARE_CANARY" => "Ransomware alarm",
+        "RANSOMWARE_SUSPECT" => "Possible ransomware",
+        other => other,
+    }
+}
+
+/// What was done, in plain words; the log keeps the code.
+pub fn plain_action(action: &str) -> String {
+    if let Some(rest) = action.strip_prefix("DRY_RUN:") {
+        return format!("Look-only mode, nothing done: {}", rest.trim());
+    }
+    if let Some(rest) = action.strip_prefix("ALERT_ONLY:") {
+        return format!("Reported only: {}", rest.trim());
+    }
+    let plain = match action {
+        "ALERT_RAISED" => "Reported",
+        _ if action.starts_with("TERMINATED") && action.contains("QUARANTINED") => {
+            "Stopped and moved to quarantine"
+        }
+        _ if action.starts_with("QUARANTINED") => "Moved to quarantine",
+        _ if action.starts_with("TERMINATED") => "Stopped",
+        _ => action,
+    };
+    plain.to_string()
 }
 
 /// Threat events (severity above LOW) recorded by this process.
@@ -1315,5 +1349,23 @@ mod tests {
         assert!(fdops::place_by_copy_for_test(&mut src, &root, wrong, "00").is_err());
         assert!(!root.join("wrong").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod plain_words_tests {
+    use super::*;
+
+    #[test]
+    fn notifications_say_what_happened_in_plain_words() {
+        assert_eq!(plain_threat("LOTL_SCRIPT"), "Dangerous command");
+        assert_eq!(plain_threat("SOMETHING_NEW"), "SOMETHING_NEW");
+        let dry = plain_action("DRY_RUN: would quarantine");
+        assert_eq!(dry, "Look-only mode, nothing done: would quarantine");
+        let both = plain_action("TERMINATED 1 process(es); QUARANTINED id=x");
+        assert_eq!(both, "Stopped and moved to quarantine");
+        assert_eq!(plain_action("QUARANTINED id=x"), "Moved to quarantine");
+        assert_eq!(plain_action("ALERT_ONLY: why"), "Reported only: why");
+        assert_eq!(plain_action("QUARANTINE_FAILED: x"), "QUARANTINE_FAILED: x");
     }
 }

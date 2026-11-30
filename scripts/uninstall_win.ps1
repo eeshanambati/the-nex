@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    # Also delete C:\ProgramData\TheNex (logs, model, settings and every quarantined file).
+    # Also delete C:\ProgramData\TheNex (logs, model and settings). Quarantined files are kept.
     [switch]$Purge
 )
 
@@ -60,13 +60,15 @@ Get-Process -Name 'the-nex', 'the-nex-gui' -ErrorAction SilentlyContinue | Stop-
 if ($Purge) {
     if (Test-Path -LiteralPath $InstallDir) {
         # Quarantined files are someone's files: -Purge deletes everything else and keeps them.
-        $Kept = Join-Path $InstallDir 'Quarantine'
-        if ((Test-Path -LiteralPath $Kept) -and (Get-ChildItem -LiteralPath $Kept -Force | Select-Object -First 1)) {
+        # Quarantine, and an older one set aside as Quarantine.planted-N.
+        $Kept = @(Get-ChildItem -LiteralPath $InstallDir -Force -Directory -Filter 'Quarantine*' |
+            Where-Object { Get-ChildItem -LiteralPath $_.FullName -Force | Select-Object -First 1 })
+        if ($Kept.Count -gt 0) {
             Get-ChildItem -LiteralPath $InstallDir -Force |
-                Where-Object { $_.FullName -ne $Kept } |
+                Where-Object { $Kept.FullName -notcontains $_.FullName } |
                 Remove-Item -Recurse -Force
-            Write-Host "Deleted $InstallDir except $Kept : the files The Nex set aside are kept."
-            Write-Host 'Delete that folder yourself once you no longer need them.'
+            Write-Host "Deleted $InstallDir except $($Kept.Name -join ', '): the files The Nex set aside are kept."
+            Write-Host 'Delete those folders yourself once you no longer need them.'
         }
         else {
             Remove-Item -LiteralPath $InstallDir -Recurse -Force

@@ -50,7 +50,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 pub const SELF_EXE_NAME: &str = "the-nex.exe";
 const SERVICE_DISPLAY_NAME: &str = "The Nex Endpoint Protection";
 const SERVICE_DESCRIPTION: &str =
-    "Real-time ransomware canary, zip bomb, malicious binary and living-off-the-land script protection.";
+    "Checks new files and programs on this PC and stops ransomware, sneaky commands and trick zip files.";
 const RUN_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "TheNexNotifier";
 const USER_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -1017,6 +1017,7 @@ pub fn install_service(fresh_data: bool) -> Result<String, String> {
         &AppConfig::for_base_dir(&base),
         fresh_data,
     ));
+    notes.extend(config::look_only_if_new(&AppConfig::for_base_dir(&base)));
     let exe = place_engine(&source, &base, &mut notes)?;
 
     let info = service_info(exe.clone());
@@ -1342,7 +1343,7 @@ mod tray {
 
     fn tooltip(cfg: &AppConfig, alerts: u64, last_alert: Option<&str>) -> String {
         let state = match status::read_status(&cfg.status_file) {
-            Some(s) if s.is_fresh() && s.dry_run => "Protected (dry run)",
+            Some(s) if s.is_fresh() && s.dry_run => "Look-only mode · nothing is stopped",
             Some(s) if s.is_fresh() => "Protected",
             _ => "Service offline",
         };
@@ -1415,8 +1416,8 @@ mod tray {
                     state.last_alert = Some(format!(
                         "{} {}: {}",
                         last.timestamp.with_timezone(&chrono::Local).format("%H:%M"),
-                        last.threat_type,
-                        last.action_taken
+                        quarantine::plain_threat(&last.threat_type),
+                        quarantine::plain_action(&last.action_taken)
                     ));
                 }
                 Some(fresh)

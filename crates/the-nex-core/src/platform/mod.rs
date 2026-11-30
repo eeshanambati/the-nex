@@ -160,6 +160,7 @@ pub(crate) fn set_aside_planted(cfg: &crate::config::AppConfig) -> Vec<String> {
     for path in [
         &cfg.allowed_file,
         &cfg.skipped_file,
+        &cfg.trusted_file,
         &cfg.settings_file,
         &cfg.base_dir.join(crate::schedule::STATE_FILE),
         &cfg.base_dir.join(crate::schedule::SEEN_FILE),
@@ -259,6 +260,7 @@ mod tests {
         let planted = [
             &cfg.allowed_file,
             &cfg.skipped_file,
+            &cfg.trusted_file,
             &cfg.settings_file,
             &dir.join("scheduled_scan.json"),
             &dir.join("scheduled_seen.json"),
@@ -272,11 +274,12 @@ mod tests {
         // A leftover of an earlier move is not overwritten.
         std::fs::write(dir.join("allowed.json.planted-0"), b"older").unwrap();
         let notes = set_aside_planted(&cfg);
-        assert_eq!(notes.len(), 7, "{notes:?}");
+        assert_eq!(notes.len(), 8, "{notes:?}");
         assert!(kept.exists());
         for file in [
             &cfg.allowed_file,
             &cfg.skipped_file,
+            &cfg.trusted_file,
             &cfg.settings_file,
             &cfg.events_log,
         ] {

@@ -663,6 +663,23 @@ impl LiveToggles {
     }
 }
 
+/// Nothing destructive by default: with no settings yet (a first install, or old ones set aside),
+/// protection starts in look-only mode. `--install` calls this before the service starts, so the
+/// installers and the app's Install button all get it; settings that are there are never changed.
+pub fn look_only_if_new(cfg: &AppConfig) -> Option<String> {
+    if cfg.settings_file.exists() {
+        return None;
+    }
+    let toggles = RuntimeToggles {
+        dry_run: true,
+        ..RuntimeToggles::default()
+    };
+    Some(match toggles.save(&cfg.settings_file) {
+        Ok(()) => "no settings yet: starting in look-only mode (dry run)".to_string(),
+        Err(e) => format!("could not switch on look-only mode: {e}"),
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ZipLimits {
     pub max_ratio: f64,
@@ -1421,6 +1438,21 @@ mod tests {
         assert!(RuntimeToggles::load(&path).is_err());
         // A settings file that cannot be read means look-only.
         assert!(LiveToggles::load(&path).snapshot().dry_run);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_first_install_starts_in_look_only_mode() {
+        let dir = std::env::temp_dir().join(format!("thenex-first-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cfg = AppConfig::for_base_dir(&dir);
+        cfg.ensure_dirs().unwrap();
+        assert!(look_only_if_new(&cfg).is_some());
+        assert!(RuntimeToggles::load(&cfg.settings_file).unwrap().dry_run);
+        // Settings that are there are never changed.
+        RuntimeToggles::default().save(&cfg.settings_file).unwrap();
+        assert!(look_only_if_new(&cfg).is_none());
+        assert!(!RuntimeToggles::load(&cfg.settings_file).unwrap().dry_run);
         let _ = fs::remove_dir_all(&dir);
     }
 

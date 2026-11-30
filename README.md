@@ -1,8 +1,8 @@
 # The Nex
 
-The Nex is a security app for Windows and macOS that runs on your own computer. It checks new
-files and programs, watches for tricks that malware uses, and moves suspicious files to a safe
-place (quarantine) where you can get them back.
+The Nex is a security app for Windows 10/11 (64-bit) and macOS on Apple Silicon that runs on
+your own computer. It checks new files and programs, watches for tricks that malware uses, and
+moves suspicious files to a safe place (quarantine) where you can get them back.
 
 It is a student project. It is not a replacement for Microsoft Defender or another full
 antivirus: keep that switched on.
@@ -11,31 +11,36 @@ antivirus: keep that switched on.
 
 - Windows: `TheNexSetup.exe`, macOS: `TheNex.pkg`, from the
   [Releases page](https://github.com/eeshanambati/the-nex/releases). Step by step:
-  [INSTALL.md](INSTALL.md).
-- A new install starts in **Look-only mode (dry run)**: The Nex tells you what it finds but never
-  stops, moves or deletes anything. When you are happy with what it reports, switch Look-only mode
-  off in Settings > Protection.
+  [INSTALL.md](INSTALL.md). The newest release there (v0.4.1) is older than this page: Look-only
+  first start, trusted work folders and purge keeping quarantined files come in the next release.
+- A first install starts in **Look-only mode (dry run)**: The Nex tells you what it finds but
+  never stops, moves or deletes anything. A reinstall keeps your earlier settings. When you are
+  happy with what it reports, switch Look-only mode off in Settings > Protection.
+- The app opens only after you sign in with an online account (see "What The Nex cannot do").
 
 ## The five checks
 
 | Check | What it does |
 |---|---|
 | Known threats check | Compares every file and program with a list of malware that is already known. |
-| Compressed file check | Spots zip and other compressed files built to fill up the computer, before anything opens them. |
+| Compressed file check | Spots zip files (and zip-based ones such as .jar or .docx) built to fill up the computer, before anything opens them. |
 | New program check (AI) | An AI on this computer gives programs from unknown makers a risk score. |
 | Sneaky command guard | Stops built-in tools such as PowerShell when they are started the way attacks use them. |
-| Ransomware tripwire | Hidden decoy files: when several change at once, The Nex stops the program changing them. |
+| Ransomware tripwire | Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app is only reported). |
 
 Each can be switched off on its own in Settings > Protection.
 
 ## If you write code
 
-Trust your project folders: Settings > Exceptions > **Trusted work folders**, or
-`the-nex --trust-folder <folder>` as an administrator. The Nex still checks them and tells you what
-it finds, but it never stops, moves or deletes anything in them, or any program that runs from
-them: a program kept there, or a script there that Python, Node or PowerShell runs by its full
-path. A whole drive, your home folder, Downloads, Desktop or Documents themselves, and a USB or
-network drive cannot be trusted: choose one project at a time.
+Trust your project folders: Settings > Exceptions > **Trusted work folders**. From a terminal
+opened as administrator: `"C:\ProgramData\TheNex\the-nex.exe" --trust-folder <folder>` on
+Windows, `sudo /Applications/TheNex.app/Contents/MacOS/the-nex --trust-folder <folder>` on a Mac.
+The Nex still checks them and tells you what it finds, but it never stops, moves or deletes
+anything in them, or any program that runs from them: a program kept there, or a script there
+that Python, Node or PowerShell runs by its full path. Only folders can be trusted, one project
+at a time. A whole drive, your home folder, Desktop, Documents or OneDrive themselves, anything
+inside Downloads, AppData or ~/Library, program, system and temporary folders, and USB, network
+or other disks cannot be trusted.
 
 - Start your app with the script's full path (`python C:\code\jarvis\main.py`), not
   `python main.py`.
@@ -44,26 +49,36 @@ network drive cannot be trusted: choose one project at a time.
   PowerShell without a visible window using the `CREATE_NO_WINDOW` flag instead of
   `-WindowStyle Hidden`.
 - Python apps built with PyInstaller: use `--onedir`, so the app's files stay in your project
-  folder instead of being unpacked into the temporary folder.
+  folder. A one-file build unpacks itself into the temporary folder on every start, and those
+  files are not protected by trusting the project.
 
 ## Your files
 
 - Quarantine moves a file; it never deletes it. **Restore** puts it back where it was.
-- Only you can delete a quarantined file, one at a time, with two clicks.
+- Only you can delete a quarantined file, one at a time, with two clicks and, when needed, an
+  administrator's approval.
 - Uninstalling keeps quarantined files, even with the purge option.
 
 ## What The Nex cannot do
 
 - It has not been tested against live malware on a real computer. The automatic tests use
-  harmless stand-ins, and the AI is checked against a public research data set. No detection
-  rate has been measured.
-- No list of known threats comes with it, so the Known threats check finds nothing until a list
-  is installed.
+  harmless stand-ins. The AI was measured on the public EMBER2024 research data (results in
+  [docs/TECHNICAL.md](docs/TECHNICAL.md)); no detection rate on real computers has been measured.
+- No list of known threats comes with this version, and you cannot add one: the Known threats
+  check finds nothing until a version is built with a list.
+- It cannot block a program before it runs: it sees a new program about half a second after it
+  starts. Programs that were already running when The Nex started are only reported.
 - It cannot clean up malware that is already running deep in the system: there is no kernel
   driver, boot-time scan or rootkit removal.
-- It does not check email, web traffic or USB drives. It watches Downloads, Desktop, the top of
-  Documents and the temporary folders. Elsewhere, only a Full Scan looks, and a Full Scan only
-  reports.
+- It does not check email, web traffic or USB drives. New files are checked in Downloads, Desktop,
+  the top of Documents and the temporary folders (on a Mac only after you give it Full Disk
+  Access, see INSTALL.md). Every program that starts is scored by the AI wherever its file is,
+  and at 90% or more it is stopped and its file goes to quarantine. A Full Scan looks everywhere
+  else, and only reports.
+- The app opens only after you sign in with an online account (Supabase). While you are signed
+  in it sends a short device summary every 60 seconds and checks for commands every 15 seconds,
+  so the service sees your IP address and when you use it. Device records stay after you
+  uninstall until you remove them. Protection itself runs on your computer, signed in or not.
 - It is not signed with a paid code-signing certificate, so Windows SmartScreen, macOS
   Gatekeeper and school or work security tools may warn about it or block it.
 - It cannot update itself. New versions are on the Releases page.

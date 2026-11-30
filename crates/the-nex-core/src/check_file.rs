@@ -212,7 +212,7 @@ pub fn check(cfg: &AppConfig, scanner: &BinaryAiScanner, path: &Path) -> FileChe
         if cfg.known_bad.contains(&digest) {
             suspicious = true;
             reasons.push(format!(
-                "It matches a file on the known-malware list ({}).",
+                "It matches a file on the Known threats list ({}).",
                 cfg.known_bad.summary()
             ));
         }
@@ -268,9 +268,9 @@ pub fn check(cfg: &AppConfig, scanner: &BinaryAiScanner, path: &Path) -> FileChe
     }
     if !examined && !suspicious {
         reasons.push(if listed {
-            "It is not on the known-malware list. Nothing else could be checked for it.".to_string()
+            "It is not on the Known threats list. Nothing else could be checked for it.".to_string()
         } else {
-            "No known-malware list is installed, so nothing could be checked.".to_string()
+            "The Known threats check has no list, so nothing could be checked.".to_string()
         });
     }
     if cfg.is_allowed(&digest) {
@@ -454,7 +454,7 @@ mod tests {
         assert!(bomb_result.checks.contains(&"archive".to_string()));
         let listed_result = check(&cfg, &scanner, &listed);
         assert_eq!(listed_result.verdict, Verdict::Suspicious);
-        assert!(listed_result.reasons[0].contains("known-malware list"));
+        assert!(listed_result.reasons[0].contains("Known threats list"));
         let fine_result = check(&cfg, &scanner, &fine);
         assert_eq!(fine_result.verdict, Verdict::NothingFound);
         assert_eq!(fine_result.checks, ["list", "archive"]);
@@ -558,7 +558,7 @@ mod tests {
                 result
                     .reasons
                     .iter()
-                    .any(|r| r.contains("not on the known-malware list")),
+                    .any(|r| r.contains("not on the Known threats list")),
                 "{:?}",
                 result.reasons
             );

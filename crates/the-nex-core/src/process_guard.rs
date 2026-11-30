@@ -470,6 +470,8 @@ pub struct ProcessGuard {
     baseline: HashSet<(Pid, u64)>,
     /// What each of those ran then: one that becomes another program later (macOS `exec`) is new.
     baseline_programs: HashMap<Pid, Program>,
+    /// Set by `kill_all_with_exe` when it left a copy started from a trusted work folder running.
+    work_copy_spared: bool,
     /// (pid, was already running when protection started) waiting for a binary AI scan.
     pending_ai: VecDeque<(Pid, bool)>,
     /// The Nex itself and the chain that launched it (shell, terminal, service manager).
@@ -496,6 +498,7 @@ impl ProcessGuard {
             known_cache: HashMap::new(),
             baseline: HashSet::new(),
             baseline_programs: HashMap::new(),
+            work_copy_spared: false,
             pending_ai: VecDeque::new(),
             ancestors: HashSet::new(),
             primed: false,
@@ -961,11 +964,16 @@ impl ProcessGuard {
             Action::Quarantine | Action::TerminateAndQuarantine => {
                 let killed = self.kill_all_with_exe(exe);
                 self.wait_for_exit(&killed);
-                let quarantined =
+                // A program from a trusted work folder runs on this file (a shared interpreter):
+                // the file stays where it is.
+                let quarantined = if self.work_copy_spared {
+                    format!("NOT_QUARANTINED: {}", ai_policy::IN_WORK_FOLDER)
+                } else {
                     match quarantine::quarantine_file(exe, &self.cfg, threat_type, &details) {
                         Ok(meta) => format!("QUARANTINED id={}", meta.id),
                         Err(e) => format!("QUARANTINE_FAILED: {e}"),
-                    };
+                    }
+                };
                 (
                     Severity::Critical,
                     format!("TERMINATED {} process(es); {quarantined}", killed.len()),
@@ -1019,9 +1027,11 @@ impl ProcessGuard {
             })
             .collect();
         let mut killed = Vec::new();
+        self.work_copy_spared = false;
         for (pid, started, known) in candidates {
             // Another copy started from one of the owner's work folders is left alone.
             if is_work_process(&self.cfg, &mut self.sys, pid) {
+                self.work_copy_spared = true;
                 continue;
             }
             if self.kill_if_still(pid, started, |now| is_it(now) || !known.became(now)) {

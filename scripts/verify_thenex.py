@@ -9,7 +9,8 @@ Runs the real release binary against harmless decoys confined to ./thenex_live_s
   11 --check-file (read-only report on a bomb outside the watched folder)
   13 scheduled scan (reports a bomb and a listed decoy, moves nothing, runs once)
   14 --list-startup (read-only listing of a sandbox folder of startup definitions)
-Exit status is 0 only when all fourteen checks pass.
+  15 trusted work folder: the harmless stand-in developer project (scripts/standin_project.py)
+Exit status is 0 only when every check passes.
 
 Safety: the engine under test sees every process on the machine, so anything that could stop a
 real program is switched off except where a check needs it: the process guard is on only during
@@ -485,6 +486,54 @@ def check_never_scan(daemon):
         f"whole_disk={whole.returncode} {added.stderr.strip()[:160]}")
 
 
+def check_work_folder(daemon):
+    """The harmless stand-in for a developer's Python assistant, in a trusted work folder: its
+    hidden PowerShell and cmd (one naming a web address), its notes and startup entry, and a decoy
+    zip bomb and listed decoy dropped in it are reported and left alone, while the same zip bomb
+    beside it is quarantined. Trusted no longer, the hidden command naming a web address is ended."""
+    import standin_project as standin
+    project = standin.create(WATCH / "JarvisStandin")
+    bomb = ratio_bomb(50)
+
+    def run_work():  # the stand-in reports its own failure with SystemExit, which ends a run
+        try:
+            return standin.workload(project)
+        except SystemExit as stop:
+            return {"notes": 0, "children": [("assistant", str(stop)[:200])]}
+
+    daemon.start()
+    time.sleep(1.5)
+    trusted = nex("--trust-folder", str(project))
+    listed = nex("--list-work-folders").stdout
+    switch(bin_ai=False, process_guard=True)
+    try:
+        inside = [project / "build_cache.zip", project / "attachment.docm"]
+        inside[0].write_bytes(bomb)
+        inside[1].write_bytes(DECOY)
+        beside = drop("beside_work_bomb.zip", bomb)
+        moved_beside = wait_until(lambda: not beside.exists() and find_event("ZIP_BOMB", beside.name, "QUARANTINED"), ACTION_TIMEOUT)
+        reported = wait_until(lambda: find_event("ZIP_BOMB", inside[0].name, "ALERT_ONLY")
+                              and find_event("KNOWN_MALWARE", inside[1].name, "ALERT_ONLY"), ACTION_TIMEOUT)
+        kept = all(p.exists() for p in inside)
+        work = run_work()
+        spared = all(code == 0 for _, code in work["children"]) and work["notes"] == standin.NOTES
+        said = bool(wait_until(lambda: find_event("LOTL_SCRIPT", None, "ALERT_ONLY: in one of your trusted"), ACTION_TIMEOUT))
+        untrusted = nex("--untrust-folder", str(project))
+        time.sleep(1.5)
+        again = run_work()
+        ended = any(isinstance(code, int) and code != 0 for _, code in again["children"])
+    finally:
+        switch(process_guard=False, bin_ai=True)
+        daemon.stop()
+        shutil.rmtree(project, ignore_errors=True)
+    ok = (trusted.returncode == 0 and "JarvisStandin" in listed and bool(moved_beside) and bool(reported)
+          and kept and spared and said and untrusted.returncode == 0 and ended)
+    return ok, "trusted: reported, nothing stopped or moved; untrusted: the hidden command was ended" if ok else (
+        f"trust={trusted.returncode} listed={'JarvisStandin' in listed} moved_beside={bool(moved_beside)} "
+        f"reported={bool(reported)} kept={kept} spared={work['children']} said={said} "
+        f"untrust={untrusted.returncode} ended={again['children']} {trusted.stderr.strip()[:160]}")
+
+
 def check_scheduled_scan(daemon):
     """A due scheduled scan reports a decoy bomb and a listed decoy, moves nothing, logs one
     summary and is not repeated; the state file records the attempt and the finished run. The sandbox state file (an old last run and a one-second quiet
@@ -685,6 +734,7 @@ def main():
         ("Live always-allowed file", lambda: check_always_allow(daemon)),
         ("Live moved-in folder", lambda: check_moved_folder(daemon)),
         ("Live never-scan folder", lambda: check_never_scan(daemon)),
+        ("Live trusted work folder (stand-in project)", lambda: check_work_folder(daemon)),
         ("Live scheduled scan (report only)", lambda: check_scheduled_scan(daemon)),
         ("Live startup listing (read-only)", startup_listing),
     ]

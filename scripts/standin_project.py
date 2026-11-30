@@ -4,23 +4,27 @@
 It imitates what such a project looks like on disk and does at run time, without anything real:
 
     python scripts/standin_project.py create <empty folder>     lay out the project
-    python scripts/standin_project.py workload <project folder> do what the assistant does:
+    python scripts/standin_project.py workload <project folder> do what the assistant does, from
+        a copy of this script inside the project (so its programs start from the project):
         - write many small note files quickly (its memory)
         - start PowerShell and cmd with hidden windows, a policy bypass and long command lines
-          that only print text
+          that only print text, one of them naming a web address the way a spoken answer would
+          (the command guard ends that one unless the project is a trusted work folder)
         - start a browser-automation-style child (a Python process with Playwright-like
           arguments that exits at once; no browser is started)
         - add and remove a startup entry in a startup folder INSIDE the project (never the
           system's Run keys or Startup folder)
     python scripts/standin_project.py --self-test
 
-Nothing here downloads, decodes or runs anything but the text it prints. It refuses folders
-outside the system temporary folder and the repository's target/ folder, and folders it did not
-make, so it cannot touch real work.
+Nothing here downloads, decodes anything real or runs anything but the text it prints. It refuses
+folders outside the system temporary folder, the repository's target/ folder and the live
+checks' sandbox, and folders it did not make, so it cannot touch real work.
 """
 
 import argparse
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,17 +35,20 @@ MARKER = ".thenex-standin"
 ROOT = Path(__file__).resolve().parent.parent
 NOTES = 300
 LONG_TEXT = "jarvis-standin " * 120  # about 1,800 characters: a long command line
+# What a spoken answer that names a web page looks like on a command line. Only printed.
+SAYS_URL = "Write-Output 'Opening https://example.com/docs for you'; Start-Sleep -Seconds 3"
 
 
 def allowed_parents():
-    return [Path(tempfile.gettempdir()).resolve(), (ROOT / "target").resolve()]
+    return [Path(tempfile.gettempdir()).resolve(), (ROOT / "target").resolve(),
+            (ROOT / "thenex_live_sandbox").resolve()]
 
 
 def check_place(folder: Path, must_exist: bool) -> Path:
-    """The folder resolved, or SystemExit: only under temp or target/, and only one we made."""
+    """The folder resolved, or SystemExit: only under the allowed parents, and only one we made."""
     real = folder.resolve()
     if not any(real != parent and parent in real.parents for parent in allowed_parents()):
-        raise SystemExit(f"refusing {real}: only folders under the temp folder or target/ are used")
+        raise SystemExit(f"refusing {real}: only folders under the temp folder, target/ or the live sandbox are used")
     if must_exist:
         if not (real / MARKER).is_file():
             raise SystemExit(f"refusing {real}: not a stand-in project made by this script")
@@ -86,6 +93,8 @@ def write_notes(project: Path, count: int = NOTES) -> int:
 def commands(project: Path):
     """The child processes of the workload, as argument lists. Windows and Unix variants."""
     script = project / "jarvis_standin" / "skills" / "automation.ps1"
+    browser = [sys.executable, "-c", "import sys; sys.exit(0)", "--remote-debugging-port=9222",
+               "--headless=new", "--user-data-dir=" + str(project / "browser-profile")]
     if os.name == "nt":
         return [
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
@@ -93,13 +102,14 @@ def commands(project: Path):
             ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
              f"Write-Output '{LONG_TEXT}'"],
             ["cmd.exe", "/d", "/c", f"echo {LONG_TEXT}"],
-            [sys.executable, "-c", "import sys; sys.exit(0)", "--remote-debugging-port=9222",
-             "--headless=new", "--user-data-dir=" + str(project / "browser-profile")],
+            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", SAYS_URL],
+            browser,
         ]
     return [
         ["sh", "-c", f"echo '{LONG_TEXT}'"],
-        [sys.executable, "-c", "import sys; sys.exit(0)", "--remote-debugging-port=9222",
-         "--headless=new", "--user-data-dir=" + str(project / "browser-profile")],
+        # Decodes "hi" and prints it: what the macOS command rules call a decode-and-run.
+        ["sh", "-c", "echo aGk= | base64 -D; sleep 3"],
+        browser,
     ]
 
 
@@ -111,8 +121,8 @@ def edit_startup_entry(project: Path) -> Path:
     return entry
 
 
-def workload(folder: Path) -> dict:
-    project = check_place(folder, must_exist=True)
+def run_work(project: Path) -> dict:
+    """The assistant's work, run by the copy of this script inside the project."""
     started = time.time()
     notes = write_notes(project)
     results = []
@@ -122,6 +132,28 @@ def workload(folder: Path) -> dict:
         results.append((argv[0], done.returncode))
     edit_startup_entry(project)
     return {"notes": notes, "children": results, "seconds": round(time.time() - started, 2)}
+
+
+def workload(folder: Path) -> dict:
+    """Runs the work from a copy of this script inside the project, as the real assistant runs
+    from its own folder: every program it starts comes from the project."""
+    project = check_place(folder, must_exist=True)
+    assistant = project / "jarvis_standin" / "assistant.py"
+    shutil.copyfile(Path(__file__).resolve(), assistant)
+    done = subprocess.run([sys.executable, str(assistant), "run", str(project)],
+                          capture_output=True, text=True, timeout=300)
+    if done.returncode != 0:
+        raise SystemExit(f"the stand-in assistant failed ({done.returncode}): {done.stderr[-600:]}")
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def run_inside(folder: Path) -> dict:
+    """`run`: only from the copy inside a stand-in project, on that project."""
+    project = folder.resolve()
+    me = Path(__file__).resolve()
+    if not (project / MARKER).is_file() or project not in me.parents:
+        raise SystemExit(f"refusing {project}: run only works from the copy inside a stand-in project")
+    return run_work(project)
 
 
 def self_test():
@@ -144,6 +176,12 @@ def self_test():
             pass
         else:
             raise AssertionError("ran the workload in a folder it did not make")
+        try:
+            run_inside(project)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("ran the work from outside the project")
         assert all(len(" ".join(argv)) > 0 for argv in commands(project))
         assert any(len(" ".join(argv)) > 1000 for argv in commands(project)), "a long command line"
     print("self-test passed")
@@ -153,13 +191,15 @@ def main():
     if sys.argv[1:] == ["--self-test"]:
         return self_test()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("action", choices=["create", "workload"])
+    parser.add_argument("action", choices=["create", "workload", "run"])
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
     if args.action == "create":
         print(create(args.folder))
+    elif args.action == "workload":
+        print(json.dumps(workload(args.folder)))
     else:
-        print(workload(args.folder))
+        print(json.dumps(run_inside(args.folder)))
 
 
 if __name__ == "__main__":

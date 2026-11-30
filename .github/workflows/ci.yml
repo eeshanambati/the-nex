@@ -62,6 +62,7 @@ jobs:
           python scripts/fetch_hash_list.py --self-test
           python scripts/ember_eval.py --self-test
           python scripts/ci_run.py --self-test
+          python scripts/standin_project.py --self-test
 
       # On-device hand/face models for AegisMesh's emergency signs: pinned, SHA-256 verified,
       # embedded into the apps at build time.
@@ -276,6 +277,7 @@ jobs:
           python scripts/fetch_hash_list.py --self-test
           python scripts/ember_eval.py --self-test
           python scripts/ci_run.py --self-test
+          python scripts/standin_project.py --self-test
 
       - name: Fetch the vision runtime and test the sign recogniser
         run: |

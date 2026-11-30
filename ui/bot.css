@@ -85,3 +85,7 @@
   .nb-launcher { transition: none; }
   .nb-launcher:hover { transform: none; }
 }
+
+.nb-msg.streaming { color: inherit; font-style: normal; white-space: pre-wrap; }
+.nb-stop { display: block; margin-top: 6px; padding: 2px 10px; border: 1px solid var(--muted); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 12px; font-style: normal; cursor: pointer; }
+.nb-stop:disabled { opacity: .5; cursor: default; }

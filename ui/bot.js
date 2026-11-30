@@ -4,8 +4,8 @@
    page), once one is set up. The model only gets the conversation: never events or file names.
    Guarantees live in code, not in prose:
    - read-only: callLive() only ever forwards the commands in ALLOWED_COMMANDS;
-   - downloading a model or opening Ollama's page happens only from a button (SETUP_COMMANDS),
-     never from typed text;
+   - setting the local AI up (by itself when the app opens, or from a button), stopping an
+     answer and opening Ollama's page go through SETUP_COMMANDS, never from typed text;
    - user text is capped, stripped of control chars and only ever shown via textContent;
    - event/file data is clipped and shown as data (<code>), never interpreted;
    - requests to change protection or delete files get a fixed refusal that points to the page;
@@ -13,7 +13,9 @@
    Pure logic (Core) is separate from the DOM so scripts/test_bot.js can test it in Node. */
 (function () {
   const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat"]);
-  const SETUP_COMMANDS = Object.freeze(["assistant_pull_model", "open_ollama_download"]);
+  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "open_ollama_download"]);
+  const SETUP_EVENT = "assistant://setup";
+  const CHUNK_EVENT = "assistant://chunk";
   const PAGES = Object.freeze(["overview", "engines", "activity", "quarantine", "canaries", "settings"]);
   const MAX_INPUT = 500;
   const MAX_HISTORY = 10; // earlier lines of the conversation sent with a question
@@ -91,10 +93,24 @@
     return call(command, args || {});
   }
 
-  /* Only ever called from a button the person pressed. */
-  function callSetup(call, command) {
+  /* Only ever called by the panel itself (setup when the app opens) or a button the person
+     pressed: never from what they type. */
+  function callSetup(call, command, args) {
     if (!SETUP_COMMANDS.includes(command)) throw new Error(`Not a setup step: "${clip(command, 40)}".`);
-    return call(command, {});
+    return call(command, args || {});
+  }
+
+  /* A setup progress event in a few plain words. */
+  function setupText(p) {
+    const total = Number(p && p.total) || 0;
+    const done = Number(p && p.completed) || 0;
+    const share = total > 0 ? ` ${Math.min(100, Math.floor((done / total) * 100))}% of ${(total / 1073741824).toFixed(1)} GB` : "";
+    switch (p && p.step) {
+      case "install": return total > 0 ? `downloading Ollama,${share}` : "installing Ollama";
+      case "start": return "starting Ollama";
+      case "download": return total > 0 ? `downloading the AI model,${share}` : "getting the AI model";
+      default: return clip(p && p.text, 160) || "working";
+    }
   }
 
   function makeLimiter(now) {
@@ -254,20 +270,34 @@
     return list.length ? [{ ul: list }] : [];
   };
   const SETUP_AGAIN = { label: "Check again", ask: "Set up local AI" };
+  const SET_UP_NOW = { label: "Set up now", act: "setup" };
 
-  function setupAnswer(st) {
+  /* `setup`: what the panel knows of the automatic setup ({ busy, text, failed }). */
+  function setupAnswer(st, setup) {
+    const now = setup || {};
     if (!st) return { parts: ["I couldn't check the local AI just now. Open The Nex from its desktop app and try again."], buttons: [] };
     if (st.model) return { parts: [["Chat is on. I'm using ", d(clip(st.model, 60)), " on this computer, so nothing you type leaves it. Ask me anything."], ...warnList(st)], buttons: [] };
     const s = st.suggestion || {};
     const pick = `Best fit for this computer: ${clip(s.why, 240)}`;
-    if (!st.ollama) {
+    if (now.busy || st.setting_up) {
       return {
-        parts: ["To chat about anything, I use a free AI model that runs on this computer through a free app called Ollama. Nothing you type leaves the computer.", pick, ...warnList(st), "Install Ollama and start it, then press Check again."],
-        buttons: [{ label: "Get Ollama", act: "get_ollama" }, SETUP_AGAIN],
+        parts: [`I'm setting up the local AI by myself right now: ${clip(now.text, 160) || "working"}. It downloads once; after that I can chat about anything, right here on this computer.`, pick, ...warnList(st)],
+        buttons: st.auto === false ? [] : [{ label: "Don't set up by itself", act: "auto_off" }],
       };
     }
-    if (s.fits_disk === false) return { parts: ["Ollama is running, but the model doesn't fit on the disk right now.", pick, ...warnList(st)], buttons: [SETUP_AGAIN] };
-    return { parts: ["Ollama is running. One step left: download the model.", pick, ...warnList(st)], buttons: [{ label: `Download ${clip(s.label, 40)}`, act: "pull" }] };
+    if (now.failed) {
+      return {
+        parts: ["The automatic setup stopped.", ["Reason: ", d(clip(now.failed, 200))], pick, ...warnList(st)],
+        buttons: [{ label: "Try again", act: "setup" }, { label: "Get Ollama", act: "get_ollama" }],
+      };
+    }
+    if (s.fits_disk === false) return { parts: ["The local AI doesn't fit on the disk right now.", pick, ...warnList(st)], buttons: [SETUP_AGAIN] };
+    const buttons = [SET_UP_NOW];
+    if (st.auto === false) buttons.push({ label: "Set up by itself", act: "auto_on" });
+    return {
+      parts: ["To chat about anything, I use a free AI model that runs on this computer, through a free app called Ollama. I can install both by myself; nothing you type leaves the computer.", pick, ...warnList(st)],
+      buttons,
+    };
   }
 
   function specsAnswer(st) {
@@ -331,7 +361,8 @@
     if (!st || !st.model) return otherwise(st);
     let reply;
     try {
-      reply = await callLive(call, "assistant_chat", { turns: [...ctx.history, { role: "user", content: ctx.text }] });
+      const id = ctx.streamId();
+      reply = await callLive(call, "assistant_chat", { turns: [...ctx.history, { role: "user", content: ctx.text }], id });
     } catch (error) {
       return { parts: ["The local AI couldn't answer just now.", ["Reason: ", d(clip(error && error.message ? error.message : error, 200))]], buttons: [SETUP_AGAIN] };
     }
@@ -348,6 +379,12 @@
     parts: [...FALLBACK.parts, "To chat about anything else, set up the local AI. It runs on this computer, so nothing you type leaves it."],
     buttons: [{ label: "Set up local AI", ask: "Set up local AI" }],
   });
+  /* While the local AI sets itself up, a greeting or question still gets a friendly answer. */
+  const whileSettingUp = (setup) => ({
+    parts: [`Hi! I'm getting my AI ready (${clip(setup.text, 120) || "working"}). It only takes this long once. Until then I can tell you about your protection.`, HELP_LIST],
+    buttons: [],
+  });
+  const busySetup = (ctx) => (ctx && ctx.setup().busy ? ctx.setup() : null);
 
   async function answer(intentInfo, call, ctx) {
     const live = (cmd, args) => callLive(call, cmd, args);
@@ -367,10 +404,10 @@
         case "last": return lastAnswer(await live("get_events", { limit: 5, query: null, severity: "ALL" }));
         case "quarantine": return quarantineAnswer(await live("list_quarantine"));
         case "ai": return aiAnswer(await live("get_dashboard_state").catch(() => null));
-        case "setup": return setupAnswer(ctx ? await ctx.status(true) : null);
+        case "setup": return setupAnswer(ctx ? await ctx.status(true) : null, ctx ? ctx.setup() : null);
         case "specs": return specsAnswer(ctx ? await ctx.status(true) : null);
-        case "greet": return chatOr(ctx, call, () => HELP);
-        case "fallback": return chatOr(ctx, call, fallbackAnswer);
+        case "greet": return chatOr(ctx, call, () => (busySetup(ctx) ? whileSettingUp(busySetup(ctx)) : HELP));
+        case "fallback": return chatOr(ctx, call, () => (busySetup(ctx) ? whileSettingUp(busySetup(ctx)) : fallbackAnswer()));
         default: return FALLBACK;
       }
     } catch (error) {
@@ -391,10 +428,18 @@
       cached = { at: now(), value };
       return value;
     };
+    let lastId = 0;
     const ctxFor = (text) => ({
       text,
       history: history.slice(-MAX_HISTORY),
       status,
+      setup: () => (typeof deps.setup === "function" && deps.setup()) || {},
+      // A new id for an answer, so its words reach the right bubble and Stop stops that one.
+      streamId() {
+        lastId = Math.max(lastId + 1, now());
+        if (typeof deps.streaming === "function") deps.streaming(lastId);
+        return lastId;
+      },
       remember(question, reply) {
         history.push({ role: "user", content: question.slice(0, 2000) }, { role: "assistant", content: reply.slice(0, 2000) });
         while (history.length > MAX_HISTORY) history.shift();
@@ -418,7 +463,7 @@
     };
   }
 
-  const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, makeLimiter, answer, createBrain };
+  const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, setupText, makeLimiter, answer, createBrain };
 
   /* ---------- DOM ---------- */
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -482,19 +527,15 @@
 
   const CHIPS = ["Am I protected?", "What was the last threat?", "What's in quarantine?", "What are my specs?", "Set up local AI"];
 
-  function progressText(p) {
-    const total = Number(p && p.total) || 0;
-    const done = Number(p && p.completed) || 0;
-    if (total > 0) return `Downloading the local AI: ${Math.min(100, Math.floor((done / total) * 100))}% of ${(total / 1073741824).toFixed(1)} GB`;
-    return `Local AI: ${clip(p && p.status, 80) || "starting"}…`;
-  }
-
   function start(deps) {
     const doc = document;
     const host = doc.getElementById("nexbot");
     if (!host || host.dataset.ready) return;
     host.dataset.ready = "1";
-    const brain = createBrain(deps);
+    let setup = { busy: false, text: "", failed: "" };
+    let streamId = 0;
+    let streamBubble = null;
+    const brain = createBrain({ ...deps, setup: () => setup, streaming: (id) => { streamId = id; } });
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 
     const launcher = el("button", "nb-launcher");
@@ -546,8 +587,38 @@
     const reason = (error) => clip(error && error.message ? error.message : error, 200);
 
     const refreshMode = async () => {
+      if (setup.busy) return;
       const st = await brain.status(true);
       subtitle.textContent = st && st.model ? "Local AI on this computer · read-only" : "Offline assistant · read-only";
+    };
+    const showSetup = () => {
+      if (setup.busy) subtitle.textContent = `Setting up the local AI: ${setup.text}`;
+      launcher.title = setup.busy ? `Nex is setting up its local AI: ${setup.text}` : "";
+    };
+
+    // Answers arrive word by word: the waiting bubble shows them, with a Stop button.
+    const listen = (name, handler) => (typeof deps.listen === "function" ? deps.listen(name, handler) : Promise.resolve(null));
+    listen(CHUNK_EVENT, (event) => {
+      const p = event && event.payload;
+      if (!p || p.id !== streamId || !streamBubble) return;
+      streamBubble.classList.add("streaming");
+      streamBubble.querySelector(".nb-text").textContent = String(p.text || "").slice(0, 6000);
+      streamBubble.querySelector(".nb-stop").hidden = false;
+      msgs.scrollTop = msgs.scrollHeight;
+    }).catch(() => {});
+    const addPending = () => {
+      const m = el("div", "nb-msg bot note");
+      const stop = el("button", "nb-stop", "Stop");
+      stop.type = "button";
+      stop.hidden = true;
+      stop.addEventListener("click", () => {
+        stop.disabled = true;
+        callSetup(deps.call, "assistant_stop", { id: streamId }).catch(() => {});
+      });
+      m.append(el("span", "nb-text", "Thinking…"), stop);
+      msgs.appendChild(m);
+      msgs.scrollTop = msgs.scrollHeight;
+      return m;
     };
 
     let queue = Promise.resolve();
@@ -556,43 +627,66 @@
       if (!text) return;
       addUser(text);
       queue = queue.then(async () => {
-        const pending = addNote("Thinking…");
+        const pending = addPending();
+        streamBubble = pending;
         try {
           const reply = await brain.ask(text);
           addBot(reply, reply.limited ? "note" : "");
         } finally {
+          streamBubble = null;
           pending.remove();
         }
       }).catch(() => {});
     };
 
-    /* Setup steps: only from a button the person pressed. */
-    let pulling = false;
-    const act = async (name) => {
-      if (name === "get_ollama") {
-        try {
-          await callSetup(deps.call, "open_ollama_download");
-          addBot({ parts: ["Ollama's download page is open in your browser. Install it and start it, then press Check again."], buttons: [SETUP_AGAIN] });
-        } catch (error) {
-          addBot({ parts: ["I couldn't open the browser.", ["Reason: ", d(reason(error))]], buttons: [] });
-        }
-        return;
-      }
-      if (name !== "pull" || pulling) return;
-      pulling = true;
-      const line = addNote("Starting the download…");
-      let stop = null;
+    /* The local AI sets itself up when the app opens (unless the person turned that off), and
+       again from the Set up now button. Progress shows in the panel's header. */
+    listen(SETUP_EVENT, (event) => {
+      const p = event && event.payload;
+      if (!p) return;
+      if (p.step === "ready" || p.step === "failed") return;
+      setup = { busy: true, text: setupText(p), failed: "" };
+      showSetup();
+    }).catch(() => {});
+    const runSetup = async (automatic) => {
+      if (setup.busy) return;
+      setup = { busy: true, text: "checking", failed: "" };
+      showSetup();
+      let note = null;
+      if (!automatic) note = addNote("Setting up the local AI…");
       try {
-        if (typeof deps.listen === "function") stop = await deps.listen("assistant://pull", (event) => { line.textContent = progressText(event && event.payload); });
-        const done = await callSetup(deps.call, "assistant_pull_model");
+        const result = String(await callSetup(deps.call, "assistant_setup", { automatic }));
+        setup = { busy: false, text: "", failed: "" };
         brain.forget();
-        line.textContent = clip(done, 200);
-        refreshMode().catch(() => {});
+        if (note) note.textContent = result === "off" || result === "busy" ? "The local AI is already being set up." : clip(result, 200);
+        else if (result !== "off" && result !== "busy" && !panel.hidden) addNote(clip(result, 200));
       } catch (error) {
-        line.textContent = `The download didn't finish. ${reason(error)}`;
+        setup = { busy: false, text: "", failed: reason(error) };
+        if (note) note.textContent = `The setup stopped. ${reason(error)}`;
       } finally {
-        pulling = false;
-        if (typeof stop === "function") stop();
+        showSetup();
+        refreshMode().catch(() => {});
+      }
+    };
+
+    /* Buttons the person pressed. */
+    const act = async (name) => {
+      try {
+        if (name === "setup") return await runSetup(false);
+        if (name === "auto_off") {
+          await callSetup(deps.call, "assistant_set_auto_setup", { on: false });
+          return addNote("The local AI won't set itself up when the app opens. The download already running finishes.");
+        }
+        if (name === "auto_on") {
+          await callSetup(deps.call, "assistant_set_auto_setup", { on: true });
+          return await runSetup(true);
+        }
+        if (name === "get_ollama") {
+          await callSetup(deps.call, "open_ollama_download");
+          return addBot({ parts: ["Ollama's download page is open in your browser. Install it and start it, then press Check again."], buttons: [SETUP_AGAIN] });
+        }
+      } catch (error) {
+        addBot({ parts: ["That didn't work.", ["Reason: ", d(reason(error))]], buttons: [] });
       }
     };
     const onGo = (target, button) => {
@@ -623,6 +717,7 @@
     launcher.addEventListener("click", () => setOpen(panel.hidden));
     close.addEventListener("click", () => setOpen(false));
     doc.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); setOpen(false); } });
+    runSetup(true).catch(() => {});
   }
 
   window.NexBot = { start, _core: Core };

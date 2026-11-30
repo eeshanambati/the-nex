@@ -189,7 +189,8 @@ async function ask(q, over) {
   const chat = (reply) => ({ assistant_status: READY, assistant_chat: reply });
   r = await ask("what's the capital of france", chat("Paris is the capital of France.\n\nWant a fun fact about it?"));
   check("chat: a general question goes to the local model", r.call.calls.join() === "assistant_status,assistant_chat" && /Paris/.test(text(r.reply)) && r.reply.parts.length === 2);
-  check("chat: only the conversation is sent", JSON.stringify(r.call.args.assistant_chat) === JSON.stringify({ turns: [{ role: "user", content: "what's the capital of france" }] }));
+  const sent = r.call.args.assistant_chat;
+  check("chat: only the conversation is sent, with an id for its words", JSON.stringify(sent.turns) === JSON.stringify([{ role: "user", content: "what's the capital of france" }]) && Object.keys(sent).join() === "turns,id" && sent.id > 0);
   {
     const call = liveCall(chat("Sure."));
     const brain = core.createBrain({ call, now: () => 0 });
@@ -230,11 +231,33 @@ async function ask(q, over) {
   check("typed text never downloads a model or opens a page", typed.length > 0 && !typed.some((c) => core.SETUP_COMMANDS.includes(c)));
   let refusedSetup = false;
   try { core.callSetup(liveCall(), "toggle_engine"); } catch (e) { refusedSetup = true; }
-  check("callSetup runs only the two setup steps", refusedSetup && core.SETUP_COMMANDS.join() === "assistant_pull_model,open_ollama_download");
-  r = await ask("set up local ai", { assistant_status: { ...READY, model: null, ollama: false } });
-  check("setup: no Ollama -> explains, offers Get Ollama and Check again", /Ollama/.test(text(r.reply)) && /Llama 3\.2 3B/.test(text(r.reply)) && r.reply.buttons.map((b) => b.act || b.ask).join() === "get_ollama,Set up local AI");
-  r = await ask("set up local ai", { assistant_status: { ...READY, model: null } });
-  check("setup: Ollama running -> one button that downloads the suggested model", r.reply.buttons.length === 1 && r.reply.buttons[0].act === "pull" && /Llama 3\.2 3B/.test(r.reply.buttons[0].label));
+  check("callSetup runs only the setup steps", refusedSetup && core.SETUP_COMMANDS.join() === "assistant_setup,assistant_set_auto_setup,assistant_stop,open_ollama_download");
+  r = await ask("set up local ai", { assistant_status: { ...READY, model: null, ollama: false, auto: true } });
+  check("setup: not set up yet -> explains and offers Set up now", /Ollama/.test(text(r.reply)) && /Llama 3\.2 3B/.test(text(r.reply)) && r.reply.buttons.map((b) => b.act).join() === "setup");
+  r = await ask("set up local ai", { assistant_status: { ...READY, model: null, auto: false } });
+  check("setup: automatic setup off -> Set up now and Set up by itself", r.reply.buttons.map((b) => b.act).join() === "setup,auto_on");
+  {
+    const call = liveCall({ assistant_status: { ...READY, model: null, ollama: false, auto: true } });
+    const busy = core.createBrain({ call, now: () => 0, setup: () => ({ busy: true, text: "downloading the AI model, 40% of 2.0 GB" }) });
+    const during = await busy.ask("set up local ai");
+    check("setup: while it runs -> says what it is doing, offers to stop doing it by itself", /setting up the local AI by myself right now: downloading the AI model, 40%/.test(text(during)) && during.buttons.map((b) => b.act).join() === "auto_off");
+    const hello = await busy.ask("hello");
+    check("greeting while it sets up: a friendly answer, not the plain help", /getting my AI ready \(downloading the AI model, 40%/.test(text(hello)) && !call.calls.includes("assistant_chat"));
+    const failed = core.createBrain({ call, now: () => 0, setup: () => ({ busy: false, failed: "No room on the disk." }) });
+    const after = await failed.ask("set up local ai");
+    check("setup: after it stopped -> the reason, Try again and Get Ollama", /No room on the disk/.test(text(after)) && after.buttons.map((b) => b.act).join() === "setup,get_ollama");
+  }
+  check("setup progress in plain words", core.setupText({ step: "install", completed: 512, total: 1024 * 1073741824 / 1024 }) === "downloading Ollama, 0% of 1.0 GB"
+    && core.setupText({ step: "download", completed: 1073741824, total: 2147483648 }) === "downloading the AI model, 50% of 2.0 GB"
+    && core.setupText({ step: "install" }) === "installing Ollama" && core.setupText({ step: "start" }) === "starting Ollama");
+  {
+    const call = liveCall(chat("ok"));
+    const ids = [];
+    const brain = core.createBrain({ call, now: () => 5, streaming: (id) => ids.push(id) });
+    await brain.ask("tell me a joke");
+    await brain.ask("another one");
+    check("each answer gets its own id, told to the panel before it starts", ids.length === 2 && ids[1] > ids[0] && call.args.assistant_chat.id === ids[1]);
+  }
   r = await ask("set up local ai", { assistant_status: { ...READY, model: null, suggestion: { ...READY.suggestion, fits_disk: false }, warnings: ["Only 1.0 GB is free on the disk; this needs about 4.0 GB."] } });
   check("setup: no download offered when it doesn't fit on the disk", !r.reply.buttons.some((b) => b.act === "pull") && /free on the disk/.test(text(r.reply)));
   r = await ask("set up local ai", chat("x"));

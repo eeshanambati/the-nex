@@ -61,7 +61,7 @@
     <section class="panel">
       <h2>The assistant (Nex) and the local AI</h2>
       <p>Nex answers questions about your protection from what the app shows. If you set up the local AI, your questions and the rest of the conversation in the open panel go to Ollama on this computer (127.0.0.1), never over the internet. With each question the app also tells the model this computer's specs and how busy it is right now. It never gives the model the event log, file names or anything in quarantine. The conversation is kept in memory only and is gone when the app closes.</p>
-      <p>Ollama is a separate app you install yourself. When you press Download, The Nex asks Ollama to fetch the model, and Ollama downloads it from its own model library; Ollama's privacy policy applies to that.</p>
+      <p>When the app opens, the local AI sets itself up once: The Nex downloads Ollama (a free, separate app) from ollama.com and its official GitHub release, installs it for you only if its digital signature checks out, starts it, and asks it to download the AI model that fits this computer from Ollama's model library. Those sites see your IP address; Ollama's privacy policy applies to its downloads. You can stop this from the assistant ("Don't set up by itself"), and nothing is installed when the app runs as administrator.</p>
     </section>
 
     <section class="panel">

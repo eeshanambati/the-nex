@@ -1128,6 +1128,7 @@ fn main() {
             assistant::assistant_setup,
             assistant::assistant_set_auto_setup,
             assistant::assistant_stop,
+            assistant::assistant_warm_up,
             assistant::open_ollama_download,
             start_full_scan,
             scan_progress,

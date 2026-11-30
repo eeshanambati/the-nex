@@ -13,7 +13,8 @@
    Pure logic (Core) is separate from the DOM so scripts/test_bot.js can test it in Node. */
 (function () {
   const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat"]);
-  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "open_ollama_download"]);
+  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download"]);
+  const WARM_UP_EVERY_MS = 5 * 60000; // the model stays in memory 10 minutes after use
   const SETUP_EVENT = "assistant://setup";
   const CHUNK_EVENT = "assistant://chunk";
   const PAGES = Object.freeze(["overview", "engines", "activity", "quarantine", "canaries", "settings"]);
@@ -453,6 +454,8 @@
       run: runGo,
       status,
       forget() { cached = null; },
+      // A new conversation: what was said before is not sent again.
+      reset() { history.length = 0; },
       async ask(raw) {
         const text = sanitizeInput(raw);
         if (!allow()) return { limited: true, text, parts: ["One moment, I can only take 3 messages per second."], buttons: [] };
@@ -556,7 +559,9 @@
     const title = el("div", "nb-title"); title.append(el("b", "", "Nex"), subtitle);
     const close = el("button", "nb-close", "×");
     close.type = "button"; close.setAttribute("aria-label", "Close Nex");
-    head.append(tile, title, close);
+    const fresh = el("button", "nb-new", "New chat");
+    fresh.type = "button"; fresh.setAttribute("aria-label", "Start a new conversation");
+    head.append(tile, title, fresh, close);
 
     const msgs = el("div", "nb-msgs");
     msgs.setAttribute("aria-live", "polite");
@@ -705,15 +710,27 @@
     form.addEventListener("submit", (e) => { e.preventDefault(); submit(input.value); input.value = ""; });
 
     let greeted = false;
+    let warmed = 0;
     const setOpen = (open) => {
       panel.hidden = !open;
       launcher.setAttribute("aria-expanded", String(open));
       if (open) {
         if (!greeted) { greeted = true; addBot(HELP); }
         refreshMode().catch(() => {});
+        // Opening the panel loads the model, so the first answer does not wait for it.
+        if (!setup.busy && Date.now() - warmed > WARM_UP_EVERY_MS) {
+          warmed = Date.now();
+          callSetup(deps.call, "assistant_warm_up").catch(() => {});
+        }
         input.focus();
       } else launcher.focus();
     };
+    fresh.addEventListener("click", () => {
+      brain.reset();
+      msgs.replaceChildren();
+      addBot(HELP);
+      input.focus();
+    });
     launcher.addEventListener("click", () => setOpen(panel.hidden));
     close.addEventListener("click", () => setOpen(false));
     doc.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); setOpen(false); } });

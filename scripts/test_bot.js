@@ -231,7 +231,15 @@ async function ask(q, over) {
   check("typed text never downloads a model or opens a page", typed.length > 0 && !typed.some((c) => core.SETUP_COMMANDS.includes(c)));
   let refusedSetup = false;
   try { core.callSetup(liveCall(), "toggle_engine"); } catch (e) { refusedSetup = true; }
-  check("callSetup runs only the setup steps", refusedSetup && core.SETUP_COMMANDS.join() === "assistant_setup,assistant_set_auto_setup,assistant_stop,open_ollama_download");
+  check("callSetup runs only the setup steps", refusedSetup && core.SETUP_COMMANDS.join() === "assistant_setup,assistant_set_auto_setup,assistant_stop,assistant_warm_up,open_ollama_download");
+  {
+    const call = liveCall(chat("Sure."));
+    const brain = core.createBrain({ call, now: () => 0 });
+    await brain.ask("tell me a joke");
+    brain.reset();
+    await brain.ask("another one");
+    check("a new chat sends nothing said before", call.args.assistant_chat.turns.length === 1);
+  }
   r = await ask("set up local ai", { assistant_status: { ...READY, model: null, ollama: false, auto: true } });
   check("setup: not set up yet -> explains and offers Set up now", /Ollama/.test(text(r.reply)) && /Llama 3\.2 3B/.test(text(r.reply)) && r.reply.buttons.map((b) => b.act).join() === "setup");
   r = await ask("set up local ai", { assistant_status: { ...READY, model: null, auto: false } });

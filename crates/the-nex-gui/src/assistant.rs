@@ -1024,6 +1024,34 @@ pub async fn assistant_chat(app: AppHandle, turns: Vec<Turn>, id: u64) -> Result
     .await
 }
 
+/// Loads the model into memory when the panel opens, so the first answer does not wait for it.
+#[tauri::command]
+pub async fn assistant_warm_up() -> Result<(), String> {
+    crate::blocking(|| {
+        let specs = host::read(&models_dir());
+        let suggestion = suggest(&specs);
+        let installed = installed_at(OLLAMA)?;
+        let budget = model_budget(&specs);
+        let Some(model) = ready_model(&installed, &suggestion, budget) else {
+            return Ok(());
+        };
+        warm_up_at(OLLAMA, &model)
+    })
+    .await
+}
+
+/// An empty conversation only loads the model.
+fn warm_up_at(base: &str, model: &str) -> Result<(), String> {
+    let body = serde_json::json!({ "model": model, "messages": [], "keep_alive": "10m" });
+    let url = format!("{base}/api/chat");
+    let http = agent(Duration::from_secs(120), Some(Duration::from_secs(180)));
+    http.post(&url)
+        .set("Content-Type", "application/json")
+        .send_string(&body.to_string())
+        .map_err(describe)?;
+    Ok(())
+}
+
 /// Stops the answer with this `id` at its next word.
 #[tauri::command]
 pub fn assistant_stop(id: u64) {
@@ -1279,6 +1307,15 @@ mod tests {
         let answer = ask_at(&base, MODEL, SYSTEM, &turns, Load::Normal, stop);
         assert_eq!(answer.as_deref(), Ok("Par…\n(Stopped.)"));
         let _ = served.join();
+    }
+
+    #[test]
+    fn opening_the_panel_loads_the_model_without_asking_anything() {
+        let (base, served) = fake_ollama(r#"{"done":true}"#.to_string());
+        assert_eq!(warm_up_at(&base, MODEL), Ok(()));
+        let request = served.join().unwrap();
+        assert!(request.starts_with("POST /api/chat "));
+        assert!(request.contains(r#""messages":[]"#));
     }
 
     #[test]

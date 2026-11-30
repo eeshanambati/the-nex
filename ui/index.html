@@ -393,6 +393,22 @@
         </section>
 
         <section class="page" id="page-exceptions">
+          <div class="panel" id="work-panel">
+            <div class="panel-head"><h2>Trusted work folders</h2></div>
+            <p class="muted">Your own project folders. The Nex still checks them and tells you what it finds, but it never stops, moves or deletes anything in them, or any program started from them. Trust one project at a time: a whole drive, your home folder, Downloads, and Desktop or Documents themselves cannot be trusted.</p>
+            <label class="field-label" for="work-path">Paste the full path of a project folder</label>
+            <form class="input-row" id="work-form">
+              <input class="text-input" id="work-path" type="text" maxlength="1200" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button class="btn" id="work-add" type="submit">Trust</button>
+              <button class="btn" id="work-find" type="button">Find my projects</button>
+            </form>
+            <p class="muted small" id="work-note" role="status"></p>
+            <ul class="paths" id="work-suggestions"></ul>
+            <ul class="paths" id="work-list"></ul>
+            <p class="empty" id="work-empty">No folder is trusted.</p>
+            <p class="muted small">Building a Python app with PyInstaller? A one-file build unpacks itself into the temporary folder, outside your project, every time it starts. Build it with <code>--onedir</code> so its files stay in your project folder.</p>
+          </div>
+
           <div class="panel">
             <div class="panel-head"><h2>Always allowed files</h2></div>
             <p class="muted">Exact files The Nex will not flag again. If one changes, it is checked again.</p>

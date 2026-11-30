@@ -991,6 +991,109 @@ async function loadNeverScan() {
   }));
 }
 
+/** The "Trusted work folders" panel on the Exceptions page. */
+async function loadWorkFolders() {
+  let list = [];
+  let problem = "";
+  try {
+    list = await call("list_work_folders");
+  } catch (error) {
+    problem = errorText(error);
+  }
+  $("work-empty").textContent = problem || "No folder is trusted.";
+  $("work-empty").hidden = list.length > 0;
+  const armed = (place) => confirming("untrust_work_folder", place.path);
+  replaceIfChanged($("work-list"), JSON.stringify([list, list.map(armed)]), () => list.map((place) => {
+    const remove = el("button", {
+      className: "btn btn-small",
+      text: armed(place) ? "Confirm: stop trusting" : "Stop trusting",
+      attrs: { type: "button", "aria-label": `Stop trusting ${place.path}` },
+    });
+    remove.addEventListener("click", async (event) => {
+      if (!armed(place)) {
+        state.confirm = { action: "untrust_work_folder", id: place.path, at: Date.now(), until: Date.now() + CONFIRM_MS };
+        loadWorkFolders();
+        setTimeout(loadWorkFolders, CONFIRM_MS + 50);
+        return;
+      }
+      if (event.detail > 1 || Date.now() - state.confirm.at < 400) return; // a double-click must not confirm
+      state.confirm = null;
+      remove.disabled = true;
+      try {
+        notice(await call("untrust_work_folder", { path: place.path }), false);
+      } catch (error) {
+        notice(errorText(error), true);
+      }
+      await loadWorkFolders();
+    });
+    return el("li", { className: "allowed-item" }, [
+      el("span", {}, [
+        el("code", { text: place.path }),
+        el("span", { className: "cell-sub", text: `Trusted ${formatDateTime(place.added_at)}` }),
+      ]),
+      remove,
+    ]);
+  }));
+}
+
+// Two steps, as for "Never scan": find the folder and show its real path, then trust that one.
+let workChosen = null;
+
+function showWorkChoice(place, note) {
+  workChosen = place && { path: place.path, at: Date.now() };
+  $("work-add").textContent = place ? "Confirm" : "Trust";
+  $("work-note").textContent = place
+    ? `About to trust this folder and everything in it: ${place.path}. The Nex will still report what it finds there. Press Confirm, then approve it as an administrator.`
+    : note || "";
+}
+
+async function addWorkFolder(event) {
+  event.preventDefault();
+  const path = $("work-path").value;
+  if (!path.trim()) return showWorkChoice(null, "Paste the full path of a project folder first, or press Find my projects.");
+  if (workChosen && Date.now() - workChosen.at < 400) return; // a double-click must not confirm
+  const chosen = workChosen;
+  $("work-add").disabled = true;
+  try {
+    if (!chosen) {
+      const place = await call("find_work_folder", { path });
+      if ($("work-path").value === path) showWorkChoice(place); // else it was edited meanwhile
+      return;
+    }
+    notice(await call("trust_work_folder", { path: chosen.path }), false);
+    $("work-path").value = "";
+    showWorkChoice(null);
+    replaceIfChanged($("work-suggestions"), "[]", () => []);
+    await loadWorkFolders();
+  } catch (error) {
+    showWorkChoice(null, errorText(error));
+  } finally {
+    $("work-add").disabled = false;
+  }
+}
+
+/** Offers project folders found in the usual places; nothing is trusted until one is confirmed. */
+async function findProjects() {
+  $("work-find").disabled = true;
+  try {
+    const found = await call("suggest_work_folders");
+    showWorkChoice(null, found.length ? "Choose one, then confirm it." : "No project folders were found in the usual places. Paste the path of yours.");
+    replaceIfChanged($("work-suggestions"), JSON.stringify(found), () => found.map((path) => {
+      const pick = el("button", { className: "btn btn-small", text: "Choose", attrs: { type: "button", "aria-label": `Choose ${path}` } });
+      pick.addEventListener("click", () => {
+        $("work-path").value = path;
+        showWorkChoice(null);
+        $("work-form").requestSubmit();
+      });
+      return el("li", { className: "allowed-item" }, [el("span", {}, [el("code", { text: path })]), pick]);
+    }));
+  } catch (error) {
+    showWorkChoice(null, errorText(error));
+  } finally {
+    $("work-find").disabled = false;
+  }
+}
+
 // Two steps: the first finds the place and shows its real path, the second lists that very place.
 let skipChosen = null;
 
@@ -1128,6 +1231,7 @@ async function refresh(force) {
     state.quarantine = quarantine;
     renderQuarantine();
     if (state.page === "exceptions") {
+      await loadWorkFolders();
       await loadAllowed();
       await loadNeverScan();
     }
@@ -1540,6 +1644,9 @@ function wire() {
   });
   $("skip-form").addEventListener("submit", addNeverScan);
   $("skip-path").addEventListener("input", () => showSkipChoice(null));
+  $("work-form").addEventListener("submit", addWorkFolder);
+  $("work-path").addEventListener("input", () => showWorkChoice(null));
+  $("work-find").addEventListener("click", findProjects);
   $("install-service").addEventListener("click", () => busy("install-service", "Installing…", async () => {
     notice(await call("install_service"), false);
   }));

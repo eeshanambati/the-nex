@@ -930,20 +930,152 @@ fn change_never_scan(
     path: &str,
     direct: impl FnOnce(&AppConfig) -> io::Result<bool>,
 ) -> Result<(), String> {
+    change_places(mode, path, |s| s.can_never_scan, direct)
+}
+
+/// Changes one of the protected lists of places: directly when this app may write it, otherwise
+/// through the engine as an administrator, if the installed engine understands `mode`.
+fn change_places(
+    mode: &str,
+    path: &str,
+    can: fn(&EngineStatus) -> bool,
+    direct: impl FnOnce(&AppConfig) -> io::Result<bool>,
+) -> Result<(), String> {
     let cfg = config();
     match direct(&cfg) {
         Ok(_) => Ok(()),
         Err(e) if is_permission_error(&e) => {
             let installed = installed_engine().is_some();
-            let capable = fresh_status(&cfg).map(|s| s.can_never_scan);
+            let capable = fresh_status(&cfg).map(|s| can(&s));
             let problem = match mode {
-                "--scan-again" => disallow_problem_for(installed, capable),
+                "--scan-again" | "--untrust-folder" => disallow_problem_for(installed, capable),
                 _ => allow_problem_for(installed, capable),
             };
             unless_problem(problem, || elevated_about(&[mode, path], path))
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// The trusted work folders as the service sees them (see `list_never_scan`).
+#[tauri::command]
+fn list_work_folders() -> Result<Vec<SkippedPlace>, String> {
+    Ok(skiplist::load_work_folders(
+        &config().trusted_file,
+        config::running_privileged() || platform::service_installed(),
+    )?)
+}
+
+/// The folder a path leads to, for the person to confirm before it is trusted.
+#[tauri::command]
+async fn find_work_folder(path: String) -> Result<SkippedPlace, String> {
+    blocking(move || {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let place = typed_path(&path, home.as_deref());
+        skiplist::resolve_for(skiplist::Places::WorkFolders, &place)
+    })
+    .await
+}
+
+/// Trusting a folder takes an administrator, whose prompt names it. Never reachable from synced
+/// (remote) commands.
+#[tauri::command]
+async fn trust_work_folder(path: String) -> Result<String, String> {
+    blocking(move || {
+        let place = skiplist::resolve_for(skiplist::Places::WorkFolders, Path::new(&path))?;
+        // Only the very folder that was confirmed.
+        if place.path != path {
+            return Err("That folder changed since you chose it. Choose it again.".to_string());
+        }
+        change_places("--trust-folder", &path, |s| s.can_trust_folders, |cfg| {
+            skiplist::add_to(skiplist::Places::WorkFolders, cfg, Path::new(&path), true)
+        })?;
+        Ok("Trusted. The Nex reports what it finds there but never acts on it".to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn untrust_work_folder(path: String) -> Result<String, String> {
+    blocking(move || {
+        change_places("--untrust-folder", &path, |s| s.can_trust_folders, |cfg| {
+            skiplist::remove_from(skiplist::Places::WorkFolders, cfg, Path::new(&path))
+        })?;
+        Ok("That folder is no longer trusted".to_string())
+    })
+    .await
+}
+
+/// What marks a folder as someone's project.
+const PROJECT_MARKERS: &[&str] = &[
+    ".git",
+    "pyproject.toml",
+    "requirements.txt",
+    "package.json",
+    "Cargo.toml",
+    "ProjectSettings",
+];
+/// Where projects usually are, from the home folder.
+const PROJECT_HOMES: &[&str] = &[
+    "",
+    "Desktop",
+    "Documents",
+    "source",
+    "source/repos",
+    "repos",
+    "Projects",
+    "dev",
+    "code",
+    "src",
+    "Documents/GitHub",
+    "OneDrive/Desktop",
+    "OneDrive/Documents",
+];
+
+fn looks_like_project(dir: &Path) -> bool {
+    let unreal = |entry: fs::DirEntry| {
+        let path = entry.path();
+        path.extension().is_some_and(|x| x.eq_ignore_ascii_case("uproject"))
+    };
+    PROJECT_MARKERS.iter().any(|m| dir.join(m).exists())
+        || fs::read_dir(dir).is_ok_and(|items| items.flatten().take(300).any(unreal))
+}
+
+/// Project folders in the usual places, one level in, that could be trusted: offered to the
+/// owner, never trusted without them.
+fn suggest_projects(home: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for base in PROJECT_HOMES {
+        let Ok(items) = fs::read_dir(home.join(base)) else {
+            continue;
+        };
+        for item in items.flatten().take(500) {
+            let dir = item.path();
+            let hidden = item.file_name().to_string_lossy().starts_with('.');
+            if hidden || !item.file_type().is_ok_and(|t| t.is_dir()) || !looks_like_project(&dir) {
+                continue;
+            }
+            let Ok(place) = skiplist::resolve_for(skiplist::Places::WorkFolders, &dir) else {
+                continue;
+            };
+            if !found.contains(&place.path) {
+                found.push(place.path);
+            }
+            if found.len() >= 40 {
+                return found;
+            }
+        }
+    }
+    found
+}
+
+#[tauri::command]
+async fn suggest_work_folders() -> Result<Vec<String>, String> {
+    blocking(|| {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+        Ok(home.map_or_else(Vec::new, |home| suggest_projects(Path::new(&home))))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1106,6 +1238,11 @@ fn main() {
             find_never_scan,
             add_never_scan,
             remove_never_scan,
+            list_work_folders,
+            find_work_folder,
+            trust_work_folder,
+            untrust_work_folder,
+            suggest_work_folders,
             filecheck::drop_is_never_scan,
             verify_canaries,
             install_service,

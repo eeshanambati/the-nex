@@ -278,7 +278,8 @@ pub const RULES: &[Rule] = &[
         ]),
         weight: 60,
         kinds: WIN,
-        except: &[],
+        // A backup job that trims only the oldest copy is housekeeping, not ransomware.
+        except: &["/oldest"],
     },
     Rule {
         id: "backups_deleted",
@@ -555,6 +556,7 @@ pub const RULES: &[Rule] = &[
                 "set-itemproperty",
                 "regwrite",
                 "setvalue",
+                "setvalueex",
             ],
         ]),
         weight: 30,
@@ -1038,6 +1040,15 @@ mod tests {
     }
 
     #[test]
+    fn trimming_the_oldest_shadow_copy_is_housekeeping() {
+        let v = check(
+            ScriptKind::Batch,
+            "vssadmin delete shadows /for=C: /oldest /quiet",
+        );
+        assert!(!v.flagged(), "{v:?}");
+    }
+
+    #[test]
     fn persistence_with_a_hidden_download_is_flagged() {
         let ps = "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v Upd /d \"powershell -w hidden -enc AAAA\" /f\r\nschtasks /create /tn Upd /tr x.exe /sc onlogon";
         let v = check(ScriptKind::Batch, ps);
@@ -1279,6 +1290,38 @@ mod tests {
         let binary = watch.join("renamed.ps1");
         fs::write(&binary, b"MZ\x90\x00\x00vssadmin delete shadows").unwrap();
         assert!(check_and_report(&cfg, &binary).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_engine_calls_the_check_when_watching_and_when_scanning() {
+        use crate::bin_ai::BinaryAiScanner;
+        use crate::status::Telemetry;
+        let root = temp_dir("engine");
+        let cfg = cfg_in(&root);
+        set_on(&cfg, true);
+        let watch = root.join("watch");
+        fs::create_dir_all(&watch).unwrap();
+        let scanner = BinaryAiScanner::heuristic_only();
+
+        // Live watching (no known-malware list installed: the check still runs).
+        let live = watch.join("live.bat");
+        fs::write(&live, BAD[1].2).unwrap();
+        crate::engine::scan_path(&cfg, &scanner, &live, &Telemetry::default());
+        assert_eq!(suspects(&cfg).len(), 1);
+
+        // An on-demand scan walks past the same folder: one new report, none repeated.
+        let walked = watch.join("walked.ps1");
+        fs::write(&walked, BAD[2].2).unwrap();
+        let report =
+            crate::engine::quick_scan(&cfg, &scanner, &[watch.clone()], &Telemetry::default());
+        assert!(
+            report.findings.is_empty(),
+            "report only: not counted as a threat"
+        );
+        let events = suspects(&cfg);
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(live.exists() && walked.exists(), "nothing is moved");
         fs::remove_dir_all(&root).unwrap();
     }
 }

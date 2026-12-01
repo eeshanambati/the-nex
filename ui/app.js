@@ -40,6 +40,7 @@ const TOGGLE_FIELDS = {
   process_guard: "process_guard_enabled",
   canary: "canary_enabled",
   dry_run: "dry_run",
+  script_doc_check: "script_doc_check_enabled", // sprint F11: script and document check
 };
 const RED_TYPES = new Set(["ZIP_BOMB", "RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT", "MALWARE_AI", "MALWARE_AI_PROCESS", "KNOWN_MALWARE"]);
 const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
@@ -59,6 +60,7 @@ const TYPE_LABELS = {
   QUARANTINE_DELETE: "Deleted",
   ALLOWLIST: "Always allowed",
   NEVER_SCAN: "Never scan",
+  SCRIPT_SUSPECT: "Suspicious script", // sprint F11: script check
 };
 function typeLabel(type) {
   return TYPE_LABELS[type] || String(type || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -123,6 +125,7 @@ const TYPE_NOTES = {
   QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
   QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
   SCHEDULED_SCAN: "A scan The Nex started by itself on your schedule. It only reports what it finds and never moves or deletes anything.",
+  SCRIPT_SUSPECT: "A script (PowerShell, batch, VBScript, shell, Python or AppleScript) whose text looks harmful: for example it decodes hidden commands and runs them, switches off security tools, reads saved passwords or downloads and runs something. The detail line lists the reasons. This check only reports: nothing was stopped, moved or deleted, and it can be wrong, so look before you act.", // sprint F11: script check
 };
 
 const $ = (id) => document.getElementById(id);
@@ -473,6 +476,8 @@ const ENGINE_NAMES = [
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
+  // sprint F11: script and document check (extra, report-only; not counted in the five)
+  ["script_doc_check", "Script and document check", "Reads scripts (PowerShell, batch, VBScript, shell, Python, AppleScript) and tells you when one looks like it hides commands, switches off security, steals passwords or downloads and runs things. It only reports: it never stops, moves or deletes anything. Off until you switch it on.", "script content inspection (script_check)"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */
@@ -782,6 +787,7 @@ const TYPE_COLOURS = {
   MALWARE_AI: "var(--ink)",
   MALWARE_AI_PROCESS: "var(--ink)",
   LOTL_SCRIPT: "var(--amber)",
+  SCRIPT_SUSPECT: "var(--amber)", // sprint F11: script check
 };
 
 function renderChartFacts(days, byType) {

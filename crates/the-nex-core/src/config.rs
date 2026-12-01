@@ -52,6 +52,9 @@ Modes:
   --delete <ID>             permanently delete a quarantined file by its quarantine ID
   --set <ENGINE>=<on|off>   toggle known_bad, zip_bomb, bin_ai, process_guard, canary or
                             dry_run
+  --set script_doc_check=<on|off>
+                            Script and document check: report suspicious scripts (report
+                            only; off by default)
   --set scan_schedule=<off|daily|weekly>
                             run a report-only scan of Downloads and Desktop on a schedule
   --allow <SHA256>          never flag the one file with this SHA-256 again (needs
@@ -93,16 +96,18 @@ pub enum Engine {
     ProcessGuard,
     Canary,
     DryRun,
+    ScriptDocCheck, // sprint F11: script and document check
 }
 
 impl Engine {
-    pub const ALL: [Engine; 6] = [
+    pub const ALL: [Engine; 7] = [
         Engine::KnownBad,
         Engine::ZipBomb,
         Engine::BinAi,
         Engine::ProcessGuard,
         Engine::Canary,
         Engine::DryRun,
+        Engine::ScriptDocCheck, // sprint F11: script and document check
     ];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -115,6 +120,7 @@ impl Engine {
             "process_guard" | "lotl" | "process" => Some(Engine::ProcessGuard),
             "canary" | "canaries" => Some(Engine::Canary),
             "dry_run" | "dryrun" => Some(Engine::DryRun),
+            "script_doc_check" | "script_check" | "doc_check" => Some(Engine::ScriptDocCheck), // sprint F11
             _ => None,
         }
     }
@@ -127,6 +133,7 @@ impl Engine {
             Engine::ProcessGuard => "process_guard",
             Engine::Canary => "canary",
             Engine::DryRun => "dry_run",
+            Engine::ScriptDocCheck => "script_doc_check", // sprint F11: script and document check
         }
     }
 }
@@ -425,6 +432,8 @@ pub struct RuntimeToggles {
     /// Missing in files from before the schedule existed: off.
     #[serde(deserialize_with = "schedule::lenient")]
     pub scan_schedule: ScanSchedule,
+    /// sprint F11: script and document check (report only). Missing in older files: off.
+    pub script_doc_check_enabled: bool,
 }
 
 impl Default for RuntimeToggles {
@@ -437,6 +446,7 @@ impl Default for RuntimeToggles {
             canary_enabled: true,
             dry_run: false,
             scan_schedule: ScanSchedule::Off,
+            script_doc_check_enabled: false, // sprint F11: script and document check
         }
     }
 }
@@ -450,6 +460,7 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled,
             Engine::Canary => self.canary_enabled,
             Engine::DryRun => self.dry_run,
+            Engine::ScriptDocCheck => self.script_doc_check_enabled, // sprint F11
         }
     }
 
@@ -461,6 +472,7 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled = enabled,
             Engine::Canary => self.canary_enabled = enabled,
             Engine::DryRun => self.dry_run = enabled,
+            Engine::ScriptDocCheck => self.script_doc_check_enabled = enabled, // sprint F11
         }
     }
 
@@ -580,6 +592,7 @@ pub struct LiveToggles {
     dry_run: AtomicBool,
     scan_schedule: AtomicU8,
     loaded_mtime: AtomicU64,
+    script_doc_check: AtomicBool, // sprint F11: script and document check
 }
 
 impl LiveToggles {
@@ -593,6 +606,7 @@ impl LiveToggles {
             dry_run: AtomicBool::new(false),
             scan_schedule: AtomicU8::new(0),
             loaded_mtime: AtomicU64::new(0),
+            script_doc_check: AtomicBool::new(false), // sprint F11
         };
         live.apply(toggles);
         live
@@ -626,6 +640,8 @@ impl LiveToggles {
         self.dry_run.store(toggles.dry_run, Ordering::SeqCst);
         self.scan_schedule
             .store(toggles.scan_schedule as u8, Ordering::SeqCst);
+        self.script_doc_check // sprint F11: script and document check
+            .store(toggles.script_doc_check_enabled, Ordering::SeqCst);
     }
 
     pub fn scan_schedule(&self) -> ScanSchedule {
@@ -641,6 +657,7 @@ impl LiveToggles {
             canary_enabled: self.canary.load(Ordering::SeqCst),
             dry_run: self.dry_run.load(Ordering::SeqCst),
             scan_schedule: self.scan_schedule(),
+            script_doc_check_enabled: self.script_doc_check.load(Ordering::SeqCst), // sprint F11
         }
     }
 

@@ -50,6 +50,7 @@
     RANSOMWARE_SUSPECT: "A program changed many files in a way that looks like ransomware.",
     QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
     QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
+    SCRIPT_SUSPECT: "A script (PowerShell, batch, VBScript, shell, Python or AppleScript) whose text looks harmful: for example it decodes hidden commands and runs them, switches off security tools, reads saved passwords or downloads and runs something. The detail line lists the reasons. This check only reports: nothing was stopped, moved or deleted, and it can be wrong, so look before you act.", // sprint F11: script check
   };
   // Phrases -> threat types, most specific first.
   const TYPE_ALIASES = [
@@ -57,6 +58,7 @@
     [/malware[ _-]?ai[ _-]?process/, ["MALWARE_AI_PROCESS"]],
     [/malware[ _-]?ai/, ["MALWARE_AI"]],
     [/zip[ _-]?bomb/, ["ZIP_BOMB"]],
+    [/script[ _-]?suspect|suspicious[ _-]?script|script[ _-]?(and[ _-]?document[ _-]?)?check/, ["SCRIPT_SUSPECT"]], // sprint F11
     [/lotl|living[ _-]off[ _-]the[ _-]land|sneaky[ _-]?command/, ["LOTL_SCRIPT"]],
     [/ransomware[ _-]?canary|tripwire/, ["RANSOMWARE_CANARY"]],
     [/ransomware[ _-]?suspect/, ["RANSOMWARE_SUSPECT"]],

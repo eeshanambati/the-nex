@@ -123,6 +123,7 @@ and when something is not in them, say you don't see it there instead of guessin
 look inside files or folders, or see what is inside an app's windows.";
 
 /// What the model knows about The Nex itself, so it can explain the app.
+// sprint F11: script and document check (the last sentence of APP_FACTS)
 const APP_FACTS: &str = "\
 About The Nex: it protects this computer with five checks, each switched on or off in Settings, \
 Protection. Known malware compares files with a list of known malware. Trick zip files spots zip \
@@ -132,7 +133,9 @@ the way attacks use them. Ransomware decoys are hidden files that raise the alar
 changes them. Dry run makes The Nex only report, never stop or move anything. Suspicious files \
 are moved to Quarantine, where only the person can restore or delete them. Activity lists \
 everything The Nex noticed. Quick Scan checks Downloads and the Desktop; Full Scan looks at the \
-whole computer and only reports.";
+whole computer and only reports. \
+Script and document check is an extra check, off until switched on: it reads \
+scripts and only reports the ones that look harmful, never stopping, moving or deleting them.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Suggestion {

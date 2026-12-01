@@ -8,6 +8,7 @@ use crate::process_guard;
 use crate::quarantine::{self, Severity, ThreatEvent};
 use crate::scan_jobs::{self, ScanJobs};
 use crate::schedule::{self, Scheduler};
+use crate::script_check; // sprint F11: script check
 use crate::skiplist;
 use crate::status::{self, ResourceUsage, Telemetry};
 use crate::zip_bomb;
@@ -345,6 +346,7 @@ pub fn scan_path(cfg: &AppConfig, scanner: &BinaryAiScanner, path: &Path, teleme
         return;
     }
     let kind = classify_file(path);
+    script_check::check_and_report(cfg, path); // sprint F11: script check (report only)
     let hash = cfg.known_bad_active();
     // Programs and archives are parsed, so they must be complete. Every other file is only
     // hashed: a half-written one simply does not match, and the write that completes it
@@ -545,6 +547,7 @@ pub fn scan_tree(
                 break 'walk;
             }
             let file_kind = classify_file(&path);
+            script_check::check_and_report(cfg, &path); // sprint F11: script check (report only)
             let hash = hash_active
                 && (limits.hash_every_file
                     || known_bad::is_listed_type(&path, file_kind != FileKind::Other));

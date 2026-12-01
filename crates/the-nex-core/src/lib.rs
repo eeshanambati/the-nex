@@ -14,6 +14,7 @@ pub mod process_guard;
 pub mod quarantine;
 pub mod scan_jobs;
 pub mod schedule;
+pub mod script_check; // sprint F11: script check
 pub mod skiplist;
 pub mod startup;
 pub mod status;

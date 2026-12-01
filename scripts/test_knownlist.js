@@ -65,6 +65,20 @@ assert.strictEqual(list.state, "info");
 assert.strictEqual(list.pill, "Not active yet");
 assert.ok(list.text.startsWith(`${K.NOT_ACTIVE}. ${K.REASON} ${K.TODO}`), list.text);
 
+// Loaded the browser way (no `module`, globals on `self`, in index.html's order): setup.js finds
+// NexKnownList and uses the same words.
+{
+  const vm = require("vm");
+  const page = { console };
+  page.self = page;
+  vm.createContext(page);
+  for (const file of ["ui/knownlist.js", "ui/setup.js"]) vm.runInContext(read(file), page, { filename: file });
+  assert.strictEqual(typeof page.NexKnownList.describe, "function");
+  const browserRow = page.NexSetup.checklist({ daemon: { online: true }, toggles: on, known_bad: { loaded: false, entries: 0 } }).rows.find((row) => row.id === "list");
+  assert.strictEqual(browserRow.pill, "Not active yet");
+  assert.strictEqual(page.NexKnownList.working({ toggles: on, known_bad: { loaded: true, entries: 2 } }), true);
+}
+
 // The page code: Home's dial, the Protection card, the status list and the assistant all use the
 // honest wording (static checks: app.js needs a window to run).
 const app = read("ui/app.js");

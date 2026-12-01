@@ -33,6 +33,26 @@
 
 Branch `upgrade/real-antivirus`.
 
+- 11:43 F1 merged by the lead after the freeze (must-finish group; its merger stopped at 11:42 while F11 held the
+  lock). One conflict in ui/bot.js: kept F5's vetButton export and F1's consentAnswer/openingStep, and added F1's
+  consent_yes and consent_no to F5's button allowlist (SETUP_SAYS), or Install and Not now would have been dropped
+  (checked in Node: both pass, a made-up button is still refused). ui/privacy.html says the local AI is set up only
+  after a yes. Node tests 16/16, fmt ok, Rust not compiled here.
+- 11:43 The lead's docs merged: README (sign-in optional and how often sync talks to the service, how a signed list is
+  imported and why every list is refused for now, the assistant, the still-missing list), FEATURES.md, and
+  docs/TECHNICAL.md (the EMBER-trained model shipped in v0.5.0).
+- **Freeze at 11:42:43.** Not merged, stopped by the freeze: F9, F13, F14, F15, F16, F17 (their branches
+  `sprint/<id>` are on GitHub with notes in `docs/features/<id>.md`).
+- **CI.** Checkpoint branch `sprint/ci-check-1` (cff6f8e: the sprint base with F2, F4, F5 and F10) passed on Windows
+  and macOS in run 46586223021: format, compile with `-D warnings`, every Rust and Node test, the live checks and
+  both installers (artifacts TheNexSetup-windows-x64 and the-nex-macos). The merges after it (F1, F3, F6, F7, F8,
+  F11, F12, F18) had not been compiled by CI at the end of the sprint; the final run on this branch's head was
+  still running at the deadline. Lane CI runs were cancelled to free the runners for these two runs.
+- **Measured:** only F2's sync request rates, with simulated time (`scripts/test_sync_calm.js`): a quiet hour went
+  from 300 requests to 16, and a busy hour from 324 to 93. No detection rate or speed was measured.
+- Round 2's pull request: eeshanambati/the-nex#5 (opened by the lead at 11:21 from Round 2's prepared description;
+  not merged).
+
 ## Scope of this pass
 
 The written plan for this branch (`the-nex-claude-code-prompt.md`) was not on the machine this

@@ -2,6 +2,7 @@
 
 mod admin;
 mod appearance;
+mod assistant;
 #[cfg(target_os = "macos")]
 mod camera;
 mod filecheck;
@@ -1042,29 +1043,31 @@ fn report_url(kind: &str) -> Option<String> {
         })
 }
 
+/// Opens a web page in the default browser.
+fn open_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    // By full path, so a rundll32.exe planted next to the app is never the one that runs.
+    #[cfg(not(target_os = "macos"))]
+    let mut command = {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let mut command =
+            std::process::Command::new(Path::new(&root).join("System32").join("rundll32.exe"));
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    };
+    command
+        .arg(url)
+        .status()
+        .map(|_| ())
+        .map_err(|e| format!("cannot open the browser: {e}"))
+}
+
 /// Opens the report form in the default browser. The app itself sends nothing.
 #[tauri::command]
 async fn open_report_page(kind: String) -> Result<(), String> {
     let url = report_url(&kind).ok_or("Unknown kind of report")?;
-    blocking(move || {
-        #[cfg(target_os = "macos")]
-        let mut command = std::process::Command::new("/usr/bin/open");
-        // By full path, so a rundll32.exe planted next to the app is never the one that runs.
-        #[cfg(not(target_os = "macos"))]
-        let mut command = {
-            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-            let mut command =
-                std::process::Command::new(Path::new(&root).join("System32").join("rundll32.exe"));
-            command.arg("url.dll,FileProtocolHandler");
-            command
-        };
-        command
-            .arg(&url)
-            .status()
-            .map(|_| ())
-            .map_err(|e| format!("cannot open the browser: {e}"))
-    })
-    .await
+    blocking(move || open_in_browser(&url)).await
 }
 
 /// The embedded AegisMesh console (ui/aegismesh) calls this through the parent window.
@@ -1120,6 +1123,13 @@ fn main() {
             open_camera_settings,
             open_full_disk_settings,
             open_report_page,
+            assistant::assistant_status,
+            assistant::assistant_chat,
+            assistant::assistant_setup,
+            assistant::assistant_set_auto_setup,
+            assistant::assistant_stop,
+            assistant::assistant_warm_up,
+            assistant::open_ollama_download,
             start_full_scan,
             scan_progress,
             cancel_scan,

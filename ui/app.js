@@ -2022,7 +2022,11 @@ function startDashboard() {
   if (window.NexSync) window.NexSync.start(call);
   call("drop_is_never_scan", { on: false }).catch(() => {}); // a reload starts on the first page
   // Offline assistant (ui/bot.js): read-only, starts only after sign-in like everything else here.
-  if (window.NexBot) window.NexBot.start({ call, showPage, openActivity });
+  if (window.NexBot) {
+    const tauriEvents = window.__TAURI__ && window.__TAURI__.event;
+    const listen = tauriEvents ? (name, handler) => tauriEvents.listen(name, handler) : null;
+    window.NexBot.start({ call, showPage, openActivity, listen });
+  }
   if (window.NexFileCheck) window.NexFileCheck.start(copyButton, takeDrop); // drop a file on the window to check it
   if (window.NexStartup) window.NexStartup.start({ call, el, expandable, detailGrid, chevron, errorText });
   if (window.NexSetup) window.NexSetup.start({ copyButton, run: runSetupAction });

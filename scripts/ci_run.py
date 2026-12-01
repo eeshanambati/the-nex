@@ -8,6 +8,7 @@ A run's log can only be read by someone signed in to GitHub, its annotations by 
 
 import contextlib
 import io
+import re
 import subprocess
 import sys
 
@@ -16,11 +17,14 @@ MAX_NOTES = 8
 
 
 def failures(lines):
-    """The lines that say what failed: failed tests, panics with what follows, failed live checks."""
-    out, after = [], 0
+    """The lines that say what failed: failed tests, panics with what follows, failed live checks,
+    and each formatting difference `cargo fmt --check` prints with its lines."""
+    out, after, diff = [], 0, False
     for line in lines:
-        line = line.rstrip()
-        hit = "... FAILED" in line or "[FAIL]" in line or line.startswith(("error[", "error:")) or "panicked at" in line
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())  # colours, if a tool added them
+        # A formatting difference: its header, then the lines it shows (" ", "-" or "+").
+        diff = line.startswith("Diff in ") or (diff and line.startswith((" ", "-", "+")))
+        hit = "... FAILED" in line or "[FAIL]" in line or line.startswith(("error[", "error:")) or "panicked at" in line or diff
         if "panicked at" in line:
             after = 6
         if hit or (after and line and not line.startswith(("note:", "stack backtrace"))):
@@ -64,6 +68,8 @@ def self_test():
            "stack backtrace:", "   0: std::panicking", "[FAIL]  Live thing   1.00s  why", "error: test failed, to rerun"]
     found = failures(log)
     assert found == [log[1], log[2], log[3], log[4], log[7], log[8]], found
+    diff = ["Diff in /a/x.rs:3:", "     fn f() {", "-    let a =", "+    let a = 1;", "", "warning: done"]
+    assert failures(diff) == diff[:4], failures(diff)
     notes = annotations("t", ["100% a\nb", "x" * 5000] + ["y" * 590] * 9)
     assert notes[0].startswith("::error title=t::100%25 a%0Ab%0Axx") and len(notes) == 2, len(notes)
     assert all("\n" not in n and len(n) < LIMIT + 700 for n in notes), [len(n) for n in notes]

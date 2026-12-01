@@ -237,7 +237,7 @@
     clearInterval(hbTimer); clearTimeout(pollTimer);
     hbTimer = pollTimer = null;
   }
-  if (window.NexAuth && window.NexAuth.onSignedIn) window.NexAuth.onSignedIn(() => start());
+  if (window.NexAuth && window.NexAuth.onSignedIn) window.NexAuth.onSignedIn(() => { if (!hbTimer) start(); }); // already running at launch: no second start
   // A user back at a window that was hidden or idle: check for commands soon instead of in 5 minutes.
   function wake() {
     const wasQuiet = isQuiet();

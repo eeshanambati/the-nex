@@ -176,6 +176,10 @@ function env({ config = CFG, responses = [], store = new Map(), dom = true, stor
     hooks.forEach((fn) => fn(session));
     await settle();
     check("sync starts after sign-in, with the kept call function", before === 0 && window.NexSync.isRunning() && calls.some(([m, u]) => m === "POST" && u.endsWith("/rest/v1/devices")));
+    const posts = calls.filter(([m, u]) => m === "POST" && u.endsWith("/rest/v1/devices")).length;
+    hooks.forEach((fn) => fn(session));
+    await settle();
+    check("a second signed-in notice does not start sync twice", calls.filter(([m, u]) => m === "POST" && u.endsWith("/rest/v1/devices")).length === posts, String(posts));
   }
 
   // ---- password reset (provider's reset email) ----------------------------------------------------

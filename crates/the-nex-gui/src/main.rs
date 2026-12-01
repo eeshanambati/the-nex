@@ -10,6 +10,7 @@ mod filecheck;
 mod menubar;
 #[cfg(target_os = "macos")]
 mod quitguard;
+mod reputation; // sprint F16: online file check
 mod startup;
 mod summary;
 
@@ -1295,6 +1296,9 @@ fn main() {
             appearance::resolve_wallpaper_url,
             appearance::download_wallpaper,
             appearance::save_wallpaper_file,
+            reputation::reputation_status, // sprint F16: online file check
+            reputation::reputation_set,    // sprint F16: online file check
+            reputation::reputation_check,  // sprint F16: online file check
             aegismesh,
             camera_access,
             open_camera_settings,

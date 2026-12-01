@@ -63,6 +63,7 @@
     $("check-dismiss").addEventListener("click", hide);
     panel.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
 
+    let dropped = []; // sprint F16: online file check (which dropped path each result is)
     function render(outcome) {
       list.replaceChildren();
       const results = (outcome && outcome.results) || [];
@@ -110,6 +111,10 @@
         }
         item.append(facts);
         list.append(item);
+        // sprint F16: online file check (report-only note, only when the owner turned it on)
+        const rep = typeof window !== "undefined" ? window.NexReputation : null;
+        const online = rep && rep.pathFor(dropped, results, results.indexOf(result));
+        if (online) rep.annotate(item, online);
       }
       panel.hidden = false;
     }
@@ -121,6 +126,7 @@
       overlay.hidden = true;
       const n = e.payload && e.payload.paths ? e.payload.paths.length : 0;
       if (!n || takeDrop(e.payload.paths)) return;
+      dropped = e.payload.paths.slice(); // sprint F16: online file check
       list.replaceChildren();
       status.textContent = n === 1 ? "Checking 1 file…" : `Checking ${n} files…`;
       panel.hidden = false;

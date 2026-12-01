@@ -184,6 +184,7 @@ fn setting_name(key: &str) -> &str {
         "process_guard" => "the Sneaky command guard",
         "canary" => "the Ransomware tripwire",
         "dry_run" => "Look-only mode (dry run)",
+        "script_doc_check" => "the Script and document check", // sprint F11
         "scan_schedule" => "the scheduled scan",
         other => other,
     }

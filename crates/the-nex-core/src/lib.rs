@@ -21,6 +21,7 @@ pub mod removable;
 pub mod safety_copies;
 pub mod scan_jobs;
 pub mod schedule;
+pub mod script_check; // sprint F11: script check
 pub mod skiplist;
 pub mod startup;
 pub mod status;

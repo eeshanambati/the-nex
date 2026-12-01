@@ -133,7 +133,9 @@ impl Engine {
             // sprint F10: USB drive check
             "removable" | "usb" | "usb_drive_check" => Some(Engine::Removable),
             // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
-            "script_doc_check" | "script_doc" | "doc_check" => Some(Engine::ScriptDocCheck),
+            "script_doc_check" | "script_doc" | "script_check" | "doc_check" => {
+                Some(Engine::ScriptDocCheck)
+            }
             "watch_scope" | "whole_computer" | "wide_watch" => Some(Engine::WatchScope), // sprint F8: whole-computer watch
             _ => None,
         }

@@ -125,6 +125,7 @@ look inside files or folders, or see what is inside an app's windows.";
 /// What the model knows about The Nex itself, so it can explain the app.
 // sprint F3: honest known-threats labels (Known malware is not active yet without a list).
 // sprint F8: whole-computer watch (its sentence is the last one of APP_FACTS)
+// sprint F11: script and document check (the last sentence of APP_FACTS)
 const APP_FACTS: &str = "\
 About The Nex: it protects this computer with five checks, each switched on or off in Settings, \
 Protection. Known malware (shown as the Known threats check) compares files with a list of known \
@@ -140,7 +141,9 @@ whole computer and only reports. \
 USB drive check (an extra check, off unless switched on; sprint F10) takes a quick look at a USB \
 drive when it is plugged in and only reports. \
 Whole-computer watch (off at first) also watches Documents, Pictures, Videos, Music and the \
-personal programs folder, and only reports.";
+personal programs folder, and only reports. \
+Script and document check is an extra check, off until switched on: it reads \
+scripts and only reports the ones that look harmful, never stopping, moving or deleting them.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Suggestion {

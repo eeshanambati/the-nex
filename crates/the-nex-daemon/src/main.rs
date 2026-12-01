@@ -142,7 +142,8 @@ fn restored(id: &str, result: std::io::Result<QuarantineMeta>, cfg: &AppConfig) 
 fn import_list(path: &Path, args: &CliArgs) -> ExitCode {
     if !config::running_privileged() {
         eprintln!(
-            "error: installing a threat list needs administrator approval. Run it again as              administrator (Windows) or with sudo (Mac). Nothing was changed."
+            "error: installing a threat list needs administrator approval. Run it again as \
+             administrator (Windows) or with sudo (Mac). Nothing was changed."
         );
         return ExitCode::FAILURE;
     }

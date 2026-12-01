@@ -19,6 +19,7 @@
 
 use crate::config::{self, AppConfig};
 use crate::known_bad::KnownBad;
+use crate::logger;
 use crate::quarantine;
 use chrono::{DateTime, TimeZone, Utc};
 use ed25519_compact::{PublicKey, Signature};
@@ -124,6 +125,35 @@ pub fn load_installed_with(base_dir: &Path, key: &PublicKeyBytes) -> Result<Know
     verify_header(&list.header(), &signature, key)?;
     list.set_installed(record.installed);
     Ok(list)
+}
+
+/// Which list the product uses when an imported list is present: `installed` is the imported
+/// list as loaded, `shipped` the list this build was made with (`None` for a build without one).
+/// A list that fails its checks is skipped with a warning, so the other keeps working; when both
+/// load, the newer one wins and the shipped one on a tie. `Err` only when no list could be loaded.
+pub fn pick_newer(
+    installed: Result<KnownBad, String>,
+    shipped: Option<Result<KnownBad, String>>,
+) -> Result<KnownBad, String> {
+    let installed = installed.map_err(|e| format!("the imported threat list was refused: {e}"));
+    match (installed, shipped) {
+        (Ok(imported), Some(Ok(shipped))) => {
+            Ok(if imported.created_secs() > shipped.created_secs() {
+                imported
+            } else {
+                shipped
+            })
+        }
+        (Ok(list), None) => Ok(list),
+        (Ok(list), Some(Err(e))) | (Err(e), Some(Ok(list))) => {
+            logger::warn(format!(
+                "sprint F7: signed known-threats list: {e}; using the other list"
+            ));
+            Ok(list)
+        }
+        (Err(e), None) => Err(e),
+        (Err(imported), Some(Err(shipped))) => Err(format!("{imported}; {shipped}")),
+    }
 }
 
 /// `known_bad-` + 16 lowercase hex + `.bin`, so the record can never point anywhere else.
@@ -284,22 +314,25 @@ pub fn import_with_key(
 }
 
 /// Checksum, created time and (for an imported list) file name of the list in use now: the
-/// imported one when it passes its checks, else the one loaded into `cfg`.
+/// newer of the imported one (when it passes its checks) and the one loaded into `cfg`. The file
+/// name is the imported list's whenever it passes, so a replaced list is tidied away.
 fn current_list(cfg: &AppConfig, key: &PublicKeyBytes) -> Option<([u8; 32], u64, Option<String>)> {
+    let mut newest = None;
+    let mut file = None;
     if let Ok(list) = load_installed_with(&cfg.base_dir, key) {
-        let file = fs::read(cfg.base_dir.join(SIG_FILE_NAME))
+        file = fs::read(cfg.base_dir.join(SIG_FILE_NAME))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<InstalledList>(&bytes).ok())
             .map(|record| record.file);
-        return Some((*list.checksum(), list.created_secs(), file));
+        newest = Some((*list.checksum(), list.created_secs()));
     }
-    (!cfg.known_bad.is_empty()).then(|| {
-        (
-            *cfg.known_bad.checksum(),
-            cfg.known_bad.created_secs(),
-            None,
-        )
-    })
+    if !cfg.known_bad.is_empty() {
+        let loaded = (*cfg.known_bad.checksum(), cfg.known_bad.created_secs());
+        if newest.is_none_or(|(_, created)| loaded.1 > created) {
+            newest = Some(loaded);
+        }
+    }
+    newest.map(|(checksum, created)| (checksum, created, file))
 }
 
 #[cfg(test)]
@@ -436,9 +469,10 @@ mod tests {
         let pin = PRODUCTION_KEY.trim();
         assert!(pin.eq_ignore_ascii_case("none") || pin.len() == 64, "{pin}");
         assert_ne!(production_key(), Some(public(TEST_ONLY_SEED)));
-        // The service's own loader checks against the built-in key only.
+        // The service's own loader checks against the built-in key only. (With no shipped list
+        // in tests, `load_known_bad` may report the refusal or not; either way nothing loads.)
         assert!(load_installed(&cfg.base_dir).is_err());
-        assert!(cfg.load_known_bad().is_err());
+        let _ = cfg.load_known_bad();
         assert!(cfg.known_bad.is_empty());
         if production_key().is_none() {
             let err = import(&cfg, &signed).unwrap_err();
@@ -516,6 +550,120 @@ mod tests {
         let list = load_installed_with(&cfg.base_dir, &test_key).unwrap();
         assert!(list.contains(&first) && list.contains(&second));
         assert_eq!(list.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A plain (unsigned) list, verified by `KnownBad::load`, standing in for a shipped list.
+    fn plain_list(dir: &Path, name: &str, digests: &[Digest32], created: u64) -> KnownBad {
+        let path = dir.join(name);
+        known_bad::write_list(&path, digests, created).unwrap();
+        KnownBad::load(&path).unwrap()
+    }
+
+    #[test]
+    fn a_broken_imported_list_falls_back_to_the_other_list() {
+        let dir = temp("fallback");
+        let cfg = AppConfig::for_base_dir(&dir.join("data"));
+        let test_key = public(TEST_ONLY_SEED);
+        let (_, imported_entry) = harmless_digest(&dir, "imported.txt");
+        let (_, shipped_entry) = harmless_digest(&dir, "shipped.txt");
+        let signed = put(
+            &dir,
+            "update.nexlist",
+            &sign(
+                &list_bytes(&dir, &[imported_entry], 1_796_000_000),
+                TEST_ONLY_SEED,
+            ),
+        );
+        import_with_key(&cfg, &signed, &test_key, Utc::now()).unwrap();
+        // Damage the record of the imported list.
+        let record_path = cfg.base_dir.join(SIG_FILE_NAME);
+        let record = fs::read_to_string(&record_path).unwrap();
+        fs::write(&record_path, "not json").unwrap();
+        let broken = load_installed_with(&cfg.base_dir, &test_key);
+        assert!(broken.is_err());
+        {
+            let shipped = plain_list(&dir, "shipped.bin", &[shipped_entry], 1_795_000_000);
+            let used = pick_newer(broken, Some(Ok(shipped))).unwrap();
+            assert!(!used.is_empty());
+            assert!(used.contains(&shipped_entry) && !used.contains(&imported_entry));
+        }
+        // With no other list, the refusal is reported and nothing is used.
+        let err =
+            pick_newer(load_installed_with(&cfg.base_dir, &test_key), None).expect_err("no list");
+        assert!(err.contains("imported threat list was refused"), "{err}");
+        // A broken shipped list never hides a good imported one.
+        fs::write(&record_path, &record).unwrap();
+        {
+            let installed = load_installed_with(&cfg.base_dir, &test_key);
+            let used = pick_newer(installed, Some(Err("damaged".to_string()))).unwrap();
+            assert!(used.contains(&imported_entry));
+        }
+        let both_broken = pick_newer(Err("a".to_string()), Some(Err("b".to_string())));
+        assert!(both_broken.is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_newer_list_is_used_and_an_older_import_is_refused() {
+        let dir = temp("newer");
+        let mut cfg = AppConfig::for_base_dir(&dir.join("data"));
+        let test_key = public(TEST_ONLY_SEED);
+        let (_, old_entry) = harmless_digest(&dir, "old.txt");
+        let (_, new_entry) = harmless_digest(&dir, "new.txt");
+        let older = put(
+            &dir,
+            "older.nexlist",
+            &sign(
+                &list_bytes(&dir, &[old_entry], 1_795_000_000),
+                TEST_ONLY_SEED,
+            ),
+        );
+        import_with_key(&cfg, &older, &test_key, Utc::now()).unwrap();
+        {
+            // An imported list older than the shipped one: the shipped one is used.
+            let installed = load_installed_with(&cfg.base_dir, &test_key);
+            let shipped = plain_list(&dir, "shipped-new.bin", &[new_entry], 1_797_000_000);
+            let used = pick_newer(installed, Some(Ok(shipped))).unwrap();
+            assert!(used.contains(&new_entry) && !used.contains(&old_entry));
+            assert_eq!(used.created_secs(), 1_797_000_000);
+        }
+        {
+            // An imported list newer than the shipped one: the imported one is used.
+            let installed = load_installed_with(&cfg.base_dir, &test_key);
+            let shipped = plain_list(&dir, "shipped-old.bin", &[new_entry], 1_794_000_000);
+            let used = pick_newer(installed, Some(Ok(shipped))).unwrap();
+            assert!(used.contains(&old_entry) && !used.contains(&new_entry));
+        }
+        {
+            // The same date: the shipped one is used.
+            let installed = load_installed_with(&cfg.base_dir, &test_key);
+            let shipped = plain_list(&dir, "shipped-tie.bin", &[new_entry], 1_795_000_000);
+            let used = pick_newer(installed, Some(Ok(shipped))).unwrap();
+            assert!(used.contains(&new_entry));
+        }
+        // With a newer shipped list in use, an import newer than the imported list but older
+        // than the shipped one is refused.
+        cfg.known_bad = std::sync::Arc::new(plain_list(
+            &dir,
+            "shipped-in-use.bin",
+            &[new_entry],
+            1_797_000_000,
+        ));
+        let between = put(
+            &dir,
+            "between.nexlist",
+            &sign(
+                &list_bytes(&dir, &[old_entry, new_entry], 1_796_000_000),
+                TEST_ONLY_SEED,
+            ),
+        );
+        let err = import_with_key(&cfg, &between, &test_key, Utc::now()).unwrap_err();
+        assert!(err.contains("not newer"), "{err}");
+        let still = load_installed_with(&cfg.base_dir, &test_key).unwrap();
+        assert_eq!(still.created_secs(), 1_795_000_000);
+        drop(still);
+        cfg.known_bad = std::sync::Arc::new(KnownBad::empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -670,8 +670,7 @@ function renderDashboard(d) {
   const kb = d.known_bad || {};
   renderToggles(d.toggles, true);
 
-  fillThresholds("known_bad", kb.loaded ? [`${count(kb.entries)} hashes`, `list of ${String(kb.created).slice(0, 10)}`] : ["no list installed"]);
-  if (kb.loaded) fillThresholds("known_bad", knownListFreshness(kb)); // sprint F7
+  fillThresholds("known_bad", kb.loaded ? knownListFreshness(kb) : ["no list installed"]); // sprint F7
   fillThresholds("zip_bomb", [
     `ratio > ${t.max_ratio}:1 above ${t.min_ratio_check_mb} MB`,
     `size ≤ ${t.max_uncompressed_gb} GB`,

@@ -890,12 +890,18 @@ impl AppConfig {
     pub fn load_known_bad(&mut self) -> Result<(), String> {
         let (path, loaded) = match &self.hash_list {
             Some(path) => (path.clone(), KnownBad::load(path)),
-            // sprint F7: signed known-threats list. A list the owner imported (signed with the
-            // publisher's key, checked again here) comes before the one this build shipped with.
-            None if crate::list_signing::is_installed(&self.base_dir) => (
-                self.base_dir.join(crate::list_signing::SIG_FILE_NAME),
-                crate::list_signing::load_installed(&self.base_dir),
-            ),
+            // sprint F7: signed known-threats list. The imported list (signed with the publisher's
+            // key, checked again here) and the shipped list are both tried and the newer one is
+            // used, so a broken or older imported list never hides the shipped one.
+            None if crate::list_signing::is_installed(&self.base_dir) => {
+                let path = resolve_data_file(&self.base_dir, known_bad::FILE_NAME, false);
+                let shipped = known_bad::ships_list().then(|| {
+                    KnownBad::load_shipped(&path).map_err(|e| format!("{}: {e}", path.display()))
+                });
+                let installed = crate::list_signing::load_installed(&self.base_dir);
+                self.known_bad = Arc::new(crate::list_signing::pick_newer(installed, shipped)?);
+                return Ok(());
+            }
             None if !known_bad::ships_list() => return Ok(()),
             None => {
                 // Never the working folder: a privileged one-shot scan started from a folder

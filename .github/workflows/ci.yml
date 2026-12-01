@@ -167,6 +167,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Item target\TheNexSetup.exe | Format-List Name, Length
 
+      # NexWard's own installer: per-user, no administrator (packaging/windows/nexward.nsi).
+      - name: Build NexWardSetup.exe (NexWard installer)
+        id: nexward_installer
+        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $stage = New-Item -ItemType Directory -Force -Path target\nexward-installer-stage
+          Copy-Item target\release\nexward-gui.exe, crates\nexward-gui\icons\icon.ico -Destination $stage
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress | Out-Host }
+          & $makensis /V3 "/DVERSION=$version" "/DSRCDIR=$($stage.FullName)" "/DOUTFILE=$((Resolve-Path target).Path)\NexWardSetup.exe" packaging\windows\nexward.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Item target\NexWardSetup.exe | Format-List Name, Length
+
       # Rust and the Python code that built the training data must compute identical features
       # on real files, the model must stay quiet on this runner's own system programs, and our
       # binaries and installer must score clean.
@@ -237,6 +251,44 @@ jobs:
           if (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TheNex' -ErrorAction SilentlyContinue) { throw 'still listed in Apps & Features' }
           "install + uninstall OK"
 
+      # Installs NexWard for the runner's own account (silent, no administrator), checks the
+      # files, the Start menu shortcut and the Apps & Features entry, then uninstalls.
+      - name: NexWard installer smoke test (install, verify, uninstall)
+        if: ${{ !cancelled() && steps.nexward_installer.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\NexWard'
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\NexWard.lnk'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NexWard'
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $setup = Start-Process -FilePath target\NexWardSetup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "NexWardSetup.exe /S exited with $($setup.ExitCode)" }
+          Get-ChildItem $dir | Format-Table Name, Length
+          foreach ($file in 'NexWard.exe', 'icon.ico', 'Uninstall NexWard.exe') {
+            if (-not (Test-Path (Join-Path $dir $file))) { throw "installer did not place $file" }
+          }
+          if (Test-Path (Join-Path $dir 'nexward-gui.exe')) { throw 'the program kept its build name' }
+          if (-not (Test-Path $shortcut)) { throw 'Start menu shortcut missing' }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
+          if ((Split-Path $target -Leaf) -ne 'NexWard.exe' -or -not (Test-Path $target)) { throw "Start menu shortcut points to '$target'" }
+          $entry = Get-ItemProperty $key -ErrorAction SilentlyContinue
+          if (-not $entry) { throw 'not listed in Apps & Features for this account' }
+          if ($entry.DisplayVersion -ne $version) { throw "Apps & Features shows version $($entry.DisplayVersion), expected $version" }
+          if (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexWard' -ErrorAction SilentlyContinue) { throw 'a per-user install wrote to the whole computer' }
+          "installed OK; uninstalling"
+
+          # _?= runs the uninstaller in place so -Wait really waits for it (it then cannot delete
+          # itself, so that one file and the folder are removed here).
+          $remove = Start-Process -FilePath (Join-Path $dir 'Uninstall NexWard.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "uninstaller exited with $($remove.ExitCode)" }
+          foreach ($file in 'NexWard.exe', 'icon.ico') {
+            if (Test-Path (Join-Path $dir $file)) { throw "uninstaller left $file behind" }
+          }
+          if (Test-Path $shortcut) { throw 'uninstaller left the Start menu shortcut behind' }
+          if (Get-ItemProperty $key -ErrorAction SilentlyContinue) { throw 'still listed in Apps & Features' }
+          Remove-Item -Recurse -Force $dir
+          "install + uninstall OK"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -272,6 +324,13 @@ jobs:
         with:
           name: TheNexSetup-windows-x64
           path: target/TheNexSetup.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.nexward_installer.outcome == 'success' }}
+        with:
+          name: NexWardSetup-windows-x64
+          path: target/NexWardSetup.exe
           if-no-files-found: error
 
   macos:
@@ -402,6 +461,36 @@ jobs:
           hdiutil imageinfo target/macos/TheNex.dmg > /dev/null
           "$APP/Contents/MacOS/the-nex" --help
 
+      # NexWard's own app and disk image (packaging/macos/build_nexward_dmg.sh); the workspace
+      # is already built above, so this only assembles, signs and packs.
+      - name: Build NexWard.app and NexWard.dmg
+        id: nexward_dmg
+        if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
+        run: bash packaging/macos/build_nexward_dmg.sh
+
+      - name: Verify NexWard.dmg (bundle layout, plist and signature)
+        if: ${{ !cancelled() && steps.nexward_dmg.outcome == 'success' }}
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          hdiutil imageinfo target/macos/NexWard.dmg > /dev/null
+          MNT="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" target/macos/NexWard.dmg
+          trap 'hdiutil detach "$MNT" || true' EXIT
+          ls -la "$MNT"
+          APP="$MNT/NexWard.app"
+          PLIST="$APP/Contents/Info.plist"
+          test -L "$MNT/Applications"
+          test -x "$APP/Contents/MacOS/nexward-gui"
+          test -f "$APP/Contents/Resources/icon.icns"
+          plutil -lint "$PLIST"
+          test "$(plutil -extract CFBundleIdentifier raw "$PLIST")" = com.thenex.nexward
+          test "$(plutil -extract CFBundleName raw "$PLIST")" = NexWard
+          test "$(plutil -extract CFBundleExecutable raw "$PLIST")" = nexward-gui
+          test "$(plutil -extract CFBundleShortVersionString raw "$PLIST")" = "$VERSION"
+          test -n "$(plutil -extract NSCameraUsageDescription raw "$PLIST")"
+          codesign --verify --deep --strict "$APP"
+          echo "NexWard.dmg OK (version $VERSION)"
+
       - name: Build TheNex.pkg (one-click installer)
         id: pkg
         if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
@@ -454,7 +543,15 @@ jobs:
             target/macos/TheNex.pkg
           if-no-files-found: warn
 
-  # Pushing a tag like v0.3.0 publishes a GitHub Release with the installers attached.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.nexward_dmg.outcome == 'success' }}
+        with:
+          name: nexward-macos
+          path: target/macos/NexWard.dmg
+          if-no-files-found: error
+
+  # Pushing a tag like v0.3.0 publishes a GitHub Release with the installers attached: The Nex's
+  # three and, from v0.6.0, NexWard's own (NexWardSetup.exe and NexWard.dmg).
   release:
     name: Publish release
     needs: [windows, macos]
@@ -484,5 +581,7 @@ jobs:
             dist/TheNexSetup-windows-x64/TheNexSetup.exe \
             dist/the-nex-macos/TheNex.pkg \
             dist/the-nex-macos/TheNex.dmg \
+            dist/NexWardSetup-windows-x64/NexWardSetup.exe \
+            dist/nexward-macos/NexWard.dmg \
             --title "The Nex $GITHUB_REF_NAME" \
             --notes-file release-body.md

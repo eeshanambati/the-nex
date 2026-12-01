@@ -243,11 +243,12 @@ const fresh = () => new Date().toISOString();
   }
 
   // online/ago use server time; open-commands query is windowed
+  // (sprint F2: Online now means checked in within 20 minutes, so the server is 25 minutes ahead here)
   {
-    const date = new Date(Date.now() + 11 * 60 * 1000).toUTCString();
+    const date = new Date(Date.now() + 25 * 60 * 1000).toUTCString();
     const e = env(() => ({ status: 200, body: [] }), { date });
     e.sync.start(async () => dash); await settle();
-    const srv = Date.now() + 11 * 60 * 1000;
+    const srv = Date.now() + 25 * 60 * 1000;
     check("isOnline uses server time", e.sync.isOnline(new Date(srv).toISOString()) === true && e.sync.isOnline(new Date(Date.now()).toISOString()) === false);
     await e.sync.listDevices();
     const q = e.calls.find((c) => c.url.includes("select=device_id"));

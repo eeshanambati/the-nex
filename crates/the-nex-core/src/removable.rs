@@ -363,11 +363,8 @@ pub fn parse_diskutil_plist(text: &str) -> (bool, Option<String>, String) {
         let start = rest.find("<string>")? + "<string>".len();
         let end = rest[start..].find("</string>")? + start;
         // The value must belong to this key, not to one further down.
-        rest[..start]
-            .matches("<key>")
-            .count()
-            .eq(&1)
-            .then(|| rest[start..end].to_string())
+        let own_value = rest[..start].matches("<key>").count() == 1;
+        own_value.then(|| rest[start..end].to_string())
     }
     fn bool_after(text: &str, key: &str) -> Option<bool> {
         let at = text.find(&format!("<key>{key}</key>"))?;

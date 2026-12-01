@@ -4,8 +4,11 @@
     python scripts/verify_nexward.py [--skip-build] [--skip-tests]
 
 The simulator runs once per form factor inside a throwaway sandbox whose working directory,
-HOME, TEMP and app-data folders all point into it; afterwards the sandbox must contain no
-files at all (no location log, no cache, nothing). Exits 0 only when every check passes.
+HOME, TEMP and app-data folders all point into it. Then the real alert link runs over loopback
+(127.0.0.1 only, nothing is broadcast): a listener and a sender share a fresh pairing code, and
+the listener must report exactly one SOS among the heartbeats. Afterwards the sandbox must
+contain no files at all (no location log, no cache, nothing). Exits 0 only when every check
+passes.
 """
 
 import argparse
@@ -14,6 +17,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +57,60 @@ def sandbox_env(sandbox):
     return env
 
 
+def json_lines(text):
+    out = []
+    for line in (text or "").splitlines():
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    return out
+
+
+def check_loopback(env, work):
+    made = json_lines(run([str(EXE), "--new-pair-code"], cwd=work, env=env).stdout)
+    code = next((e.get("code") for e in made if e.get("event") == "pair_code"), None)
+    record("link: new pairing code", bool(code), code or "no code printed")
+    if not code:
+        return
+    listener = subprocess.Popen(
+        [str(EXE), "--listen", "127.0.0.1:0", "--pair-code", code, "--exit-after", "8"],
+        cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace",
+    )
+    watchdog = threading.Timer(40, listener.kill)
+    watchdog.start()
+    try:
+        first = json_lines(listener.stdout.readline())
+        address = first[0].get("address") if first and first[0].get("event") == "listening" else None
+        record("link: listener ready on loopback", bool(address), address or "no listening line")
+        if not address:
+            return
+        sender = run(
+            [str(EXE), "--send", address, "--pair-code", code, "--trigger-after", "1",
+             "--interval-ms", "250", "--name", "verify sender", "--exit-after", "20"],
+            cwd=work, env=env, timeout=30,
+        )
+        sent = json_lines(sender.stdout)
+        sizes = {e.get("bytes") for e in sent if e.get("event") == "datagram_sent"}
+        record("link: sender exits cleanly", sender.returncode == 0, f"exit {sender.returncode}")
+        record("link: every datagram the same size", len(sizes) == 1, f"sizes {sorted(sizes)}")
+        rest, _ = listener.communicate(timeout=30)
+        events = json_lines(rest)
+        sos = [e for e in events if e.get("event") == "sos_received"]
+        beats = [e for e in events if e.get("event") == "heartbeat_received"]
+        record("link: exactly one sos_received among heartbeats",
+               len(sos) == 1 and len(beats) >= 1,
+               f"{len(sos)} SOS, {len(beats)} heartbeats, from {sos[0].get('from') if sos else '-'}")
+        record("link: place is unknown unless typed", bool(sos) and sos[0].get("place") == "unknown",
+               sos[0].get("place") if sos else "-")
+    finally:
+        watchdog.cancel()
+        if listener.poll() is None:
+            listener.kill()
+            listener.communicate()
+
+
 def check_scenarios(sandbox):
     env = sandbox_env(sandbox)
     work = sandbox / "work"
@@ -77,8 +135,13 @@ def check_scenarios(sandbox):
     record("rejects unknown arguments", bogus.returncode == 2, f"exit {bogus.returncode}")
     help_text = run([str(EXE), "--help"], cwd=work, env=env)
     record("documents every scenario", help_text.returncode == 0 and all(
-        f"--{flag}" in help_text.stdout for flag in ["simulate-tap", "simulate-mesh", "verify-zeroization", "json-logs"]
+        f"--{flag}" in help_text.stdout for flag in ["simulate-tap", "simulate-mesh", "verify-zeroization", "json-logs",
+                                                      "listen", "send", "pair-code", "trigger-after"]
     ), "--help")
+    no_code = run([str(EXE), "--listen", "127.0.0.1:0"], cwd=work, env=env)
+    record("link: --listen without --pair-code is refused", no_code.returncode == 2, f"exit {no_code.returncode}")
+
+    check_loopback(env, work)
 
     leftovers = [p for p in sandbox.rglob("*") if p.is_file()]
     record("zero persisted files (no location history)", not leftovers,

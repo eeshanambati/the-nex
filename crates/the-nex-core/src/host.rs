@@ -60,6 +60,9 @@ const MAX_PROGRAMS: usize = 2000;
 /// A program's name or maker is cut to this many characters.
 const MAX_PROGRAM_TEXT: usize = 100;
 
+/// At most this many open apps are listed.
+const MAX_OPEN_APPS: usize = 200;
+
 impl HostSpecs {
     /// Memory a language model can run in quickly: a graphics card's own memory, or most of the
     /// RAM when graphics share it. Zero when the model would run on the processor alone.
@@ -375,6 +378,126 @@ fn read_programs() -> Vec<Program> {
     Vec::new()
 }
 
+/// The apps open on this computer right now, by program name, sorted: on Windows the programs
+/// with a window on the desktop, on macOS the running apps from an Applications folder. Names
+/// only, never window titles (which can show what a person is reading). Read on request.
+pub fn open_apps() -> Vec<String> {
+    let mut names = read_open_apps();
+    names.retain(|name| !name.is_empty());
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup_by(|later, kept| later.to_lowercase() == kept.to_lowercase());
+    names.truncate(MAX_OPEN_APPS);
+    names
+}
+
+/// Windows' own helpers that own windows but are not apps a person opened.
+#[cfg(any(windows, test))]
+const SHELL_HOSTS: &[&str] = &[
+    "applicationframehost",
+    "textinputhost",
+    "shellexperiencehost",
+    "startmenuexperiencehost",
+    "searchhost",
+    "searchapp",
+    "lockapp",
+    "widgets",
+    "systemsettingsbroker",
+];
+
+/// A program's file name as an app's name: without ".exe", and File Explorer and The Nex by
+/// the names people know. None for Windows' own window hosts.
+#[cfg(any(windows, test))]
+fn app_name(file: &str) -> Option<String> {
+    let cut = file.len().saturating_sub(4);
+    let stem = match file.get(cut..) {
+        Some(end) if end.eq_ignore_ascii_case(".exe") => &file[..cut],
+        _ => file,
+    };
+    let lower = stem.to_lowercase();
+    if SHELL_HOSTS.contains(&lower.as_str()) {
+        return None;
+    }
+    let name = match lower.as_str() {
+        "explorer" => "File Explorer".to_string(),
+        "the-nex-gui" => "The Nex".to_string(),
+        _ => tidy(stem),
+    };
+    Some(name)
+}
+
+/// The programs that have a window on the desktop.
+#[cfg(windows)]
+fn read_open_apps() -> Vec<String> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
+    let wanted: Vec<Pid> = window_owners().into_iter().map(Pid::from_u32).collect();
+    let mut sys = System::new();
+    let kind = ProcessRefreshKind::nothing();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&wanted), true, kind);
+    let found = wanted.iter().filter_map(|pid| sys.process(*pid));
+    found
+        .filter_map(|p| app_name(&p.name().to_string_lossy()))
+        .collect()
+}
+
+/// The processes that own a window a person can see: visible, not owned by another window,
+/// not a tool window, and with a title (which is not read).
+#[cfg(windows)]
+fn window_owners() -> Vec<u32> {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowThreadProcessId,
+        IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+    };
+    /// Called by EnumWindows for each top-level window; `found` is the list below.
+    unsafe extern "system" fn each(window: HWND, found: LPARAM) -> BOOL {
+        let found = &mut *(found as *mut Vec<u32>);
+        let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+        let seen = IsWindowVisible(window) != 0
+            && GetWindow(window, GW_OWNER).is_null()
+            && style & WS_EX_TOOLWINDOW == 0
+            && GetWindowTextLengthW(window) > 0;
+        let mut pid = 0u32;
+        if seen && GetWindowThreadProcessId(window, &mut pid) != 0 && !found.contains(&pid) {
+            found.push(pid);
+        }
+        // Keep going, up to a bound.
+        BOOL::from(found.len() < 1000)
+    }
+    let mut found: Vec<u32> = Vec::new();
+    // SAFETY: the callback uses `found` only while EnumWindows runs, and nothing else does then.
+    unsafe { EnumWindows(Some(each), &mut found as *mut Vec<u32> as LPARAM) };
+    found
+}
+
+/// The running programs that belong to an app in an Applications folder (or the Finder).
+#[cfg(target_os = "macos")]
+fn read_open_apps() -> Vec<String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+    let mut sys = System::new();
+    let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+    let exes = sys.processes().values().filter_map(|p| p.exe());
+    exes.filter_map(app_of_path).collect()
+}
+
+/// The app a program belongs to: the outermost ".app" bundle on its path, when that bundle is
+/// in an Applications folder (or is the Finder).
+#[cfg(any(target_os = "macos", test))]
+fn app_of_path(exe: &Path) -> Option<String> {
+    let text = exe.to_string_lossy();
+    let end = text.find(".app/")?;
+    let bundle = &text[..end];
+    let name = bundle.rsplit('/').next()?;
+    let folder = &bundle[..bundle.len() - name.len()];
+    let apps = folder.ends_with("/Applications/") || folder.ends_with("/Applications/Utilities/");
+    (apps || name == "Finder").then(|| tidy(name))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn read_open_apps() -> Vec<String> {
+    Vec::new()
+}
+
 /// "1536 MB" or "8 GB" in GB.
 #[cfg(any(target_os = "macos", test))]
 fn size_gb(text: &str) -> Option<f64> {
@@ -426,6 +549,31 @@ mod tests {
         assert_eq!(tidy(&long).chars().count(), MAX_PROGRAM_TEXT);
         assert!(tidy(&long).starts_with("ABccc"));
         assert_eq!(tidy("  VALORANT\r\n"), "VALORANT");
+    }
+
+    #[test]
+    fn open_apps_are_listed_by_name_only() {
+        let apps = open_apps();
+        assert!(apps.len() <= MAX_OPEN_APPS);
+        assert!(apps
+            .iter()
+            .all(|a| !a.is_empty() && !a.chars().any(char::is_control)));
+        assert_eq!(app_name("chrome.exe").as_deref(), Some("chrome"));
+        assert_eq!(app_name("Discord.EXE").as_deref(), Some("Discord"));
+        assert_eq!(app_name("explorer.exe").as_deref(), Some("File Explorer"));
+        assert_eq!(app_name("ApplicationFrameHost.exe"), None);
+        assert_eq!(app_name("exe").as_deref(), Some("exe"));
+        let helper =
+            "/Applications/Google Chrome.app/Contents/Frameworks/Helper.app/Contents/MacOS/x";
+        assert_eq!(
+            app_of_path(Path::new(helper)).as_deref(),
+            Some("Google Chrome")
+        );
+        let finder = "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder";
+        assert_eq!(app_of_path(Path::new(finder)).as_deref(), Some("Finder"));
+        let daemon = "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock";
+        assert_eq!(app_of_path(Path::new(daemon)), None);
+        assert_eq!(app_of_path(Path::new("/usr/sbin/sshd")), None);
     }
 
     #[test]

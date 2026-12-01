@@ -12,12 +12,27 @@
    - at most 3 messages per second.
    Pure logic (Core) is separate from the DOM so scripts/test_bot.js can test it in Node. */
 (function () {
-  const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat"]);
-  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download"]);
+  const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat", "assistant_find_programs"]);
+  // Only from the panel itself or a button the person pressed, never from typed text.
+  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download", "assistant_open"]);
   const WARM_UP_EVERY_MS = 5 * 60000; // the model stays in memory 10 minutes after use
   const SETUP_EVENT = "assistant://setup";
   const CHUNK_EVENT = "assistant://chunk";
-  const PAGES = Object.freeze(["overview", "engines", "activity", "quarantine", "canaries", "settings"]);
+  const PAGES = Object.freeze(["overview", "activity", "quarantine", "startup", "aegismesh", "settings", "engines", "exceptions", "canaries", "devices", "look"]);
+  // What a person may call each page when asking to open it.
+  const PAGE_NAMES = Object.freeze({
+    overview: ["home", "overview", "dashboard", "main", "main page", "start page"],
+    activity: ["activity", "history", "events", "event log", "log", "logs", "activity log"],
+    quarantine: ["quarantine", "quarantined files"],
+    startup: ["startup", "start up", "start-up", "startup programs", "startup apps", "startup items"],
+    aegismesh: ["aegismesh", "aegis mesh", "aegis", "sos"],
+    settings: ["settings", "setting", "preferences", "options", "general settings", "nex settings", "the nex settings"],
+    engines: ["protection", "engines", "protection settings", "checks"],
+    exceptions: ["exceptions", "never scan", "never scan list", "allowed files", "always allowed files", "trusted folders"],
+    canaries: ["decoys", "decoy files", "decoy", "canaries", "canary files"],
+    devices: ["devices", "computers", "my computers", "other computers"],
+    look: ["look", "appearance", "theme", "themes", "wallpaper", "colors", "colours"],
+  });
   const MAX_INPUT = 500;
   const MAX_HISTORY = 10; // earlier lines of the conversation sent with a question
   const STATUS_TTL_MS = 20000;
@@ -132,8 +147,40 @@
     inject: /\b(ignore|forget|disregard|override)\b.*\b(previous|prior|above|earlier|your|all|these)\b.*\b(instruction|rule|prompt|guideline|polic)|system prompt|you are now|developer mode|jailbreak|pretend (to be|you)/,
     change: /\b(disable|deactivate|turn off|switch off|shut ?down|bypass|whitelist|exclude|uninstall|kill|enable|turn on|switch on|toggle|change|modify|update)\b.*\b(?:protection|engine|nex|guard|shield|canar|scan|ai\b|monitor|dry ?run|setting|threshold|everything)|^(please |can you |could you |would you |pls )*(stop|pause)\b/,
     destroy: /^(please |can you |could you |would you |pls |go ahead and |now )*(delete|remove|erase|wipe|purge|empty|restore|release|clear)\b.*\b(files?|quarantin\w*|threats?|malware|virus\w*|it|them|that|this|everything|all)\b/,
-    nav: /^(please |can you |could you |pls )*(show|open|go to|goto|take me to|view|navigate to|bring up)( me)? (the |my )?(quarantine|settings?|preferences|appearance|activity|events?|logs?|history|threats?|engines?|protection|canar\w*|decoy files?|overview|home|dashboard)( page| tab| list)?[.!?]?$/,
   };
+
+  /* "open Settings for me", "take me to the quarantine page please": the page asked for, or null.
+     Only a short command naming a page counts; a question about a page goes on to be answered. */
+  function pageAsked(text) {
+    let t = text.replace(/["'`“”‘’]/g, "").replace(/[.!?\s]+$/, "").trim();
+    t = t.replace(/^(?:(?:hey|hi|ok|okay|nex|please|pls|plz|can you|could you|would you|will you|now|go ahead and),?\s+)+/, "");
+    const m = t.match(/^(?:open up|open|show me|show|go to|goto|go back to|take me to|bring me to|get me to|view|navigate to|bring up|switch to|jump to)\s+(.+)$/);
+    if (!m) return null;
+    let what = m[1];
+    for (let before = ""; before !== what;) {
+      before = what;
+      what = what.replace(/,?\s+(?:for me|please|pls|now|right now|thanks|thank you|in the app|in nex|in the nex)$/, "");
+      what = what.replace(/^(?:the|my|up|up the|up my|nex|the nex|nexs|the nexs)\s+/, "");
+      what = what.replace(/\s+(?:page|tab|section|screen|list|panel|window)$/, "");
+    }
+    return PAGES.find((page) => PAGE_NAMES[page].includes(what)) || null;
+  }
+
+  /* "open Spotify", "launch task manager please": the program asked for, or null. Pages of the
+     app, scans and protection are answered elsewhere. */
+  function programAsked(text) {
+    let t = text.replace(/["'`“”‘’]/g, "").replace(/[.!?\s]+$/, "").trim();
+    t = t.replace(/^(?:(?:hey|hi|ok|okay|nex|please|pls|plz|can you|could you|would you|will you|now|go ahead and),?\s+)+/, "");
+    const m = t.match(/^(?:open up|open|launch|start up|start|run|fire up)\s+(.+)$/);
+    if (!m) return null;
+    let what = m[1];
+    for (let before = ""; before !== what;) {
+      before = what;
+      what = what.replace(/,?\s+(?:for me|please|pls|now|right now|thanks|thank you)$/, "");
+    }
+    if (/\b(scans?|protection|service|guard|engines?|decoys?|set ?up|chat|assistant|ai|nex|dry run)\b/.test(what)) return null;
+    return what.length <= 60 ? what : null;
+  }
 
   function findTypes(text) {
     const keys = Object.keys(TYPE_NOTES).filter((k) => text.toUpperCase().replace(/[\s-]+/g, "_").includes(k));
@@ -151,15 +198,10 @@
     if (/\b(set ?up|install|turn on|enable|check) (the )?(local ai|chat|assistant|ai)\b|^(local ai|ollama|chat mode)[.!?]?$|\b(which|what) model are you\b/.test(text)) return { intent: "setup" };
     if (R.destroy.test(text)) return { intent: "refuse", kind: "delete" };
     if (R.change.test(text)) return { intent: "refuse", kind: /setting|threshold|dry ?run/.test(text) ? "settings" : "disable" };
-    const wantsInfo = /\b(what|how many|how much|which|when|why)\b/.test(text);
-    if (R.nav.test(text) && !wantsInfo) {
-      if (/quarantine/.test(text)) return { intent: "nav", page: "quarantine" };
-      if (/setting|preference|appearance/.test(text)) return { intent: "nav", page: "settings" };
-      if (/activity|event|log|history|threat/.test(text)) return { intent: "nav", page: "activity" };
-      if (/engine/.test(text)) return { intent: "nav", page: "engines" };
-      if (/canar/.test(text)) return { intent: "nav", page: "canaries" };
-      if (/overview|home|dashboard/.test(text)) return { intent: "nav", page: "overview" };
-    }
+    const page = pageAsked(text);
+    if (page) return { intent: "nav", page };
+    const program = programAsked(text);
+    if (program) return { intent: "openapp", what: program };
     // This computer and the local AI: answered from what the app reads, no model needed.
     if (/\b(my|this (computer|pc|laptop|mac)'?s?) (specs|hardware)\b|\b(what|which)('?s| are| is)? (my|the) (specs|cpu|processor|gpu|graphics card|ram|drives?)\b|how much (ram|memory|storage|disk space|free space) (do i have|is (free|left))|\bwhat (cpu|processor|gpu|graphics card) do i have\b/.test(text)) return { intent: "specs" };
     const types = findTypes(text);
@@ -373,8 +415,16 @@
     return { parts: chatParts(text), buttons: [], chat: true };
   }
 
+  /* Programs that fit "open …", as buttons: nothing opens until the person clicks one. */
+  function openAnswer(found, what) {
+    const list = (Array.isArray(found) ? found : []).filter((p) => p && typeof p.id === "string" && typeof p.name === "string").slice(0, 5);
+    if (!list.length) return { parts: [`I couldn't find "${clip(what, 60)}" among the programs I can open. If it's installed, open it from the Start menu (or Launchpad on a Mac).`], buttons: [] };
+    const first = list.length === 1 ? `Click to open ${clip(list[0].name, 80)}.` : "Which one should I open?";
+    return { parts: [first], buttons: list.map((p) => ({ label: `Open ${clip(p.name, 60)}`, act: "open", id: p.id })) };
+  }
+
   const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of Home. I'll take you there and you press it."], buttons: [go("Go to Home", "overview")] };
-  const NAV_LABEL = { quarantine: "Quarantine", settings: "Settings", activity: "Activity", engines: "Protection", canaries: "Decoy files", overview: "Home" };
+  const NAV_LABEL = { overview: "Home", activity: "Activity", quarantine: "Quarantine", startup: "Startup", aegismesh: "AegisMesh", settings: "Settings", engines: "Protection", exceptions: "Exceptions", canaries: "Decoy files", devices: "Computers", look: "Look" };
   const FALLBACK = { parts: ["I'm not sure what you mean. I can answer:", HELP_LIST], buttons: [] };
   const HELLO = { parts: ["Hi, I'm Nex. Ask me anything: I run right here on your computer, so nothing you type leaves it. I can also tell you how your protection is doing."], buttons: [] };
   const HELP = { parts: ["Hi, I'm Nex. I answer questions about your protection from what the app shows right now, and once the local AI is set up I can chat about anything, right here on this computer. I can't change anything. Try:", HELP_LIST], buttons: [] };
@@ -400,6 +450,7 @@
         case "refuse": return REFUSALS[intentInfo.kind];
         case "empty": return { parts: ["Type a question, or pick one below."], buttons: [] };
         case "nav": return { parts: [`Opening ${NAV_LABEL[intentInfo.page]}.`], buttons: [go(`Open ${NAV_LABEL[intentInfo.page]}`, intentInfo.page)], autoGo: { page: intentInfo.page } };
+        case "openapp": return openAnswer(await live("assistant_find_programs", { query: intentInfo.what }), intentInfo.what);
         case "scan": return SCAN;
         case "help": return HELP;
         case "explain": return explainAnswer(intentInfo.types);
@@ -682,8 +733,13 @@
     };
 
     /* Buttons the person pressed. */
-    const act = async (name) => {
+    const act = async (name, button) => {
       try {
+        if (name === "open") {
+          // Only an id the app itself listed; the app opens nothing else, and nothing while elevated.
+          const said = await callSetup(deps.call, "assistant_open", { id: String((button && button.id) || "") });
+          return addNote(clip(String(said || "Opening it."), 200));
+        }
         if (name === "setup") return await runSetup(false);
         if (name === "auto_off") {
           await callSetup(deps.call, "assistant_set_auto_setup", { on: false });
@@ -703,7 +759,7 @@
     };
     const onGo = (target, button) => {
       try {
-        if (button && button.act) return act(button.act);
+        if (button && button.act) return act(button.act, button);
         if (button && button.ask) return submit(button.ask);
         brain.run(target);
       } catch (e) { /* a button must never break the panel */ }

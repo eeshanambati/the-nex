@@ -669,6 +669,57 @@ mod tests {
         )));
     }
 
+    fn wide_events(cfg: &AppConfig) -> Vec<ThreatEvent> {
+        quarantine::read_recent_events(&cfg.events_log, 1 << 20)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.threat_type == EVENT)
+            .collect()
+    }
+
+    /// A harmless stand-in file put on a test known-threats list: with the switch off nothing is
+    /// recorded; with it on it is reported once, and the file stays exactly where it was.
+    #[test]
+    fn a_risky_file_is_reported_once_and_never_moved() {
+        use crate::known_bad;
+        let root = temp_tree("report");
+        let docs = root.join("Documents");
+        fs::create_dir_all(&docs).unwrap();
+        let file = docs.join("stand-in.bin");
+        fs::write(&file, b"harmless stand-in that is on this test's list").unwrap();
+        let clean = docs.join("notes.txt");
+        fs::write(&clean, b"a short harmless note").unwrap();
+        let list = root.join("list.bin");
+        let digest = known_bad::hash_file(&file, u64::MAX).unwrap();
+        known_bad::write_list(&list, &[digest], 1).unwrap();
+        let mut cfg = AppConfig::for_base_dir(&root.join("TheNex"));
+        cfg.ensure_dirs().unwrap();
+        cfg.hash_list = Some(list);
+        cfg.load_known_bad().unwrap();
+        let scanner = BinaryAiScanner::heuristic_only();
+        let mut reported = HashSet::new();
+
+        look_at(&cfg, &scanner, &file, &mut reported);
+        assert!(wide_events(&cfg).is_empty(), "the switch is off by default");
+
+        let mut toggles = cfg.toggles.snapshot();
+        toggles.set(Engine::WatchScope, true);
+        cfg.toggles.apply(toggles);
+        look_at(&cfg, &scanner, &file, &mut reported);
+        look_at(&cfg, &scanner, &file, &mut reported);
+        look_at(&cfg, &scanner, &clean, &mut reported);
+        look_at(&cfg, &scanner, &docs.join("missing.bin"), &mut reported);
+        let found = wide_events(&cfg);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].action_taken.starts_with("REPORTED"), "{found:?}");
+        assert!(file.is_file(), "a report never moves the file");
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            b"harmless stand-in that is on this test's list"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn only_changes_worth_a_look_are_taken() {
         use notify::event::{AccessKind, CreateKind, RemoveKind};

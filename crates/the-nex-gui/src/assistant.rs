@@ -1,8 +1,10 @@
 //! The assistant's conversations, answered by a language model that runs on this computer
-//! through Ollama (127.0.0.1:11434): nothing typed here leaves the computer. When the app opens,
-//! the local AI sets itself up: Ollama is downloaded from its official link, its signature is
-//! checked, it is installed for this person and started, and the model that fits this computer's
-//! graphics memory, RAM and free disk space is downloaded. Answers appear as they are written,
+//! through Ollama (127.0.0.1:11434): nothing typed here leaves the computer. Nothing is
+//! downloaded until the person presses Install on the assistant's question (saved as a marker in
+//! their settings folder). Then Ollama is downloaded from its official link, checked against the
+//! SHA-256 its GitHub release lists (when one is listed) and its signature (always), installed for
+//! this person and started, and the model that fits this computer's graphics memory, RAM and free
+//! disk space is downloaded. Answers appear as they are written,
 //! and how long they may be depends on how busy the computer is. The model has no tools: it only
 //! writes text, which the app shows as text. It never sees the event log or file names, so
 //! nothing a malicious file is called can steer it. Only when the person asks what is installed
@@ -1676,7 +1678,7 @@ pub struct Status {
     pub model: Option<String>,
     pub suggestion: Suggestion,
     pub warnings: Vec<String>,
-    /// The local AI sets itself up when the app opens.
+    /// The local AI sets itself up when the app opens (only after the person said yes).
     pub auto: bool,
     /// It is being set up right now.
     pub setting_up: bool,

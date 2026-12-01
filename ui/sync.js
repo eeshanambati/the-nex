@@ -141,6 +141,7 @@
   }
   // Next command check. outcome: "found" | "empty" | "failed"; quiet: window hidden or idle.
   function nextPollDelay(prev, outcome, quiet) {
+    prev = Number.isFinite(prev) && prev > 0 ? prev : POLL_MIN_MS;
     if (outcome === "failed") return Math.min(FAIL_MAX_MS, Math.max(POLL_MIN_MS * 2, prev * 2));
     if (quiet) return POLL_MAX_MS;
     if (outcome === "found") return POLL_MIN_MS;

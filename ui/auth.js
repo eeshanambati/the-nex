@@ -184,7 +184,7 @@
     const r = await post("auth/v1/recover", { email: e });
     if (r.offline) return { ok: false, error: OFFLINE };
     if (!r.ok) return { ok: false, error: friendly(r.status, r.body) };
-    return { ok: true, message: "If an account uses " + e + ", a reset email is on its way. Enter the code from it below with your new password." };
+    return { ok: true, message: "If an account uses " + e + ", a reset email is on its way. If it shows a code, type the code below with a new password." };
   }
 
   // The code from the reset email -> a session, then the new password is saved. Signed in after.
@@ -434,7 +434,7 @@
           render();
         });
         box.append(
-          el("p", null, "What is deleted: your account (email address and password), the sign-in records the service keeps, and the list of your computers with their scan requests. It happens as soon as the service gets the request."),
+          el("p", null, "What is deleted: your account (email address and password) and the list of your computers with their scan requests. It happens as soon as the service gets the request."),
           el("p", null, "What stays: everything on this computer. The Nex keeps protecting it, and your scans, quarantine, reports and settings are not touched. You can make a new account later."),
           label,
           el("div", "button-group", null),

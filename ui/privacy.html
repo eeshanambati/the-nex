@@ -21,10 +21,18 @@
     <h1>Privacy</h1>
     <p class="muted">What The Nex keeps on your computer, what it sends to its sign-in and sync service, and what it never does. No cookies, no analytics, no ads. Threat detection runs on your device.</p>
 
+    <!-- sprint F2: sign-in is optional -->
+    <section class="panel">
+      <h2>You don't need an account</h2>
+      <p>The Nex protects this computer, scans, quarantines, keeps its settings and reports, and answers questions in the assistant without an account. An account is only for the Computers page: seeing all your computers in one place and starting a quick scan on one of them.</p>
+      <p><b>Signed out (or if you chose "Skip for now"): nothing is sent to the sign-in and sync service.</b> The app does not contact Supabase at all until you sign in. The other connections on this page (the local AI setup, a wallpaper you paste, the report form you open) are separate and only happen as described there.</p>
+    </section>
+
     <section class="panel">
       <h2>Stored on this device (browser storage)</h2>
       <dl class="facts">
         <dt><code>thenex.session</code></dt><dd>Supabase access and refresh token, expiry time, your user id and email. Removed when you sign out. Your password is never stored.</dd>
+        <dt><code>thenex.signin.choice</code></dt><dd>Whether you chose "Skip for now" or signed in on the first screen, so the app does not ask again.</dd>
         <dt><code>thenex.device.&lt;user&gt;</code></dt><dd>A random device id and the device name, one record per account.</dd>
         <dt><code>thenex.theme</code></dt><dd>Dark, light or match system.</dd>
         <dt><code>thenex.appearance</code></dt><dd>Wallpaper choice (including a URL if you pasted one), background dim, card blur and card opacity.</dd>
@@ -49,12 +57,13 @@
     </section>
 
     <section class="panel">
-      <h2>Sent to Supabase (hosted service)</h2>
+      <h2>Sent to Supabase (hosted service), only while you are signed in</h2>
       <ul>
-        <li><b>Account (Supabase Auth):</b> your email, a hash of your password, and authentication logs that include your IP address and user agent.</li>
-        <li><b>Devices table:</b> device id, device name, platform, app version and a status summary: online, Look-only mode (dry run), number of protections on, and counts of threats, quarantined files and decoy files. Updated every 60 seconds while the app is running and you are signed in. No file paths or event details are included.</li>
-        <li><b>Device commands:</b> the command you send to a device (quick scan or decoy file check), its status and a small result summary.</li>
-        <li><b>Network metadata:</b> while you are signed in the app contacts Supabase every 15 seconds and every 60 seconds, which reveals your IP address and activity times to Supabase.</li>
+        <li><b>Account (Supabase Auth):</b> your email, a hash of your password, and authentication logs that include your IP address and user agent. The sign-in is renewed shortly before it expires (with Supabase's default settings, about once an hour) while the app runs.</li>
+        <li><b>Devices table:</b> device id, device name, platform, app version and a status summary: online, Look-only mode (dry run), number of protections on, and counts of threats, quarantined files and decoy files. The app looks at this summary on your computer every minute and sends it only when it changed (at most once every 2 minutes) and otherwise once every 15 minutes, so your other computers can show this one as online. No file paths or event details are included.</li>
+        <li><b>Device commands:</b> the app checks for a quick scan or decoy check that you started from another computer: every 30 seconds at first, then less and less often while nothing arrives, down to once every 5 minutes, and once every 5 minutes while the window is hidden or not used. The command, its status and a small result summary are stored.</li>
+        <li><b>Computers page:</b> while it is open and you are using the window, the list is refreshed every 30 seconds at first and less often while nothing changes (down to every 5 minutes).</li>
+        <li><b>Network metadata:</b> these requests reveal your IP address and the times the app is running to Supabase. In a simulated quiet hour the app made 16 requests (it made 300 before this change); see the project's feature notes (F2) for how this was measured.</li>
       </ul>
     </section>
 
@@ -72,7 +81,14 @@
     <section class="panel">
       <h2>Wallpaper downloads</h2>
       <p>If you paste a wallpaper URL, that page's host is contacted, then the image host it points to (which may differ), following redirects; the image is stored locally. Those hosts see your IP address.</p>
-      <p>Device rows and command history stay on Supabase after sign-out or uninstall until you remove them from the Devices page (or the project owner deletes the account). In-app account deletion is not available yet.</p>
+      <p>Device rows and command history stay on Supabase after sign-out or uninstall until you remove them from the Computers page, or until your account is deleted.</p>
+    </section>
+
+    <!-- sprint F2: password reset and account deletion request -->
+    <section class="panel">
+      <h2>Password reset and deleting your account</h2>
+      <p><b>Forgot your password?</b> on the sign-in screen asks Supabase to email you a reset message. The app only sends the email address you type. The reply never says whether that address has an account.</p>
+      <p><b>Ask to delete my account</b> (Computers page, while signed in) sends a deletion request with your sign-in token. When the service receives it, it deletes your account (email and password), your list of computers and their scan requests, and keeps a record of the request (your user id and the time, no email). Nothing on your computer is deleted: The Nex keeps protecting it. If the request cannot be sent, the app says so and tells you how to ask another way.</p>
     </section>
 
     <section class="panel">

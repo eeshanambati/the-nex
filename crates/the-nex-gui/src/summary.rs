@@ -444,6 +444,29 @@ struct Input<'a> {
     who: Identity,
 }
 
+/// The same counts under the words the app uses; the log and the tallies keep the codes.
+fn worded(rows: &BTreeMap<String, u64>, word: fn(&str) -> String) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (key, n) in rows {
+        *out.entry(word(key)).or_insert(0) += n;
+    }
+    out
+}
+
+fn kind_words(key: &str) -> String {
+    the_nex_core::quarantine::plain_threat(key).to_string()
+}
+
+fn action_words(key: &str) -> String {
+    match key {
+        "DRY_RUN" => "Look-only mode: nothing done".to_string(),
+        "ALERT_ONLY" | "ALERT_RAISED" => "Reported only".to_string(),
+        "QUARANTINED" => "Moved to quarantine".to_string(),
+        "TERMINATED" => "Stopped".to_string(),
+        other => other.to_string(),
+    }
+}
+
 fn counts_table(
     rows: &BTreeMap<String, u64>,
     heading: &str,
@@ -638,7 +661,7 @@ table{{border-collapse:collapse}}td{{padding:.2rem 1rem .2rem 0}}td.n{{text-alig
 <h2>What this report cannot tell you</h2><ul>\
 <li>{}</li>\
 <li>Only events The Nex wrote down are counted. While the background service is stopped nothing is watched and nothing is recorded.</li>\
-<li>A scan only looks at the folders it names. The AI check can flag a harmless program, and no scanner finds everything.</li>\
+<li>A scan only looks at the folders it names. The New program check (AI) can flag a harmless program, and no scanner finds everything.</li>\
 <li>Quick scans you start can move files to quarantine. Full scans and scheduled scans only report.</li>\
 <li>{}</li>\
 <li>This file was made on this computer and nothing was sent anywhere.</li></ul>\
@@ -652,14 +675,24 @@ table{{border-collapse:collapse}}td{{padding:.2rem 1rem .2rem 0}}td.n{{text-alig
         esc(fda),
         esc(p.platform),
         match p.dry_run {
-            Some(true) => "<p><b>Dry run is on:</b> threats are noted but nothing is moved or stopped.</p>",
+            Some(true) => "<p><b>Look-only mode (dry run) is on:</b> The Nex tells you what it finds but never stops, moves or deletes anything.</p>",
             Some(false) => "",
-            None => "<p><b>Dry run:</b> not known, because the settings could not be read.</p>",
+            None => "<p><b>Look-only mode (dry run):</b> not known, because the settings could not be read.</p>",
         },
         t.events,
         t.threats,
-        counts_table(&t.by_type, "By kind of event", i.include_folders, &i.who),
-        counts_table(&t.by_action, "By what The Nex did", i.include_folders, &i.who),
+        counts_table(
+            &worded(&t.by_type, kind_words),
+            "By kind of event",
+            i.include_folders,
+            &i.who,
+        ),
+        counts_table(
+            &worded(&t.by_action, action_words),
+            "By what The Nex did",
+            i.include_folders,
+            &i.who,
+        ),
         esc(&history),
         if i.include_folders {
             "Folder names are included, with your account name removed."
@@ -793,7 +826,7 @@ fn engine_states(
     });
     vec![
         (
-            "Known-malware list",
+            "Known threats check",
             state(
                 Engine::KnownBad,
                 (!list)
@@ -801,9 +834,12 @@ fn engine_states(
                     .or_else(|| files.clone()),
             ),
         ),
-        ("Zip-bomb check", state(Engine::ZipBomb, files.clone())),
         (
-            "AI program check",
+            "Compressed file check",
+            state(Engine::ZipBomb, files.clone()),
+        ),
+        (
+            "New program check (AI)",
             state(
                 Engine::BinAi,
                 (!model)
@@ -811,8 +847,8 @@ fn engine_states(
                     .or(files),
             ),
         ),
-        ("Misused system tools", state(Engine::ProcessGuard, None)),
-        ("Ransomware decoy files", state(Engine::Canary, decoys)),
+        ("Sneaky command guard", state(Engine::ProcessGuard, None)),
+        ("Ransomware tripwire", state(Engine::Canary, decoys)),
     ]
 }
 
@@ -904,8 +940,8 @@ mod tests {
             service_installed: true,
             version: None,
             engines: vec![
-                ("Zip-bomb check", "off".to_string()),
-                ("AI program check", "off".to_string()),
+                ("Compressed file check", "off".to_string()),
+                ("New program check (AI)", "off".to_string()),
             ],
             dry_run: Some(true),
             full_disk_access: None,
@@ -1174,10 +1210,10 @@ mod tests {
         let mut p = quiet();
         p.engines = vec![
             (
-                "Known-malware list",
+                "Known threats check",
                 "switched on, but not working: the list is not loaded or is empty".into(),
             ),
-            ("AI program check", "not known".into()),
+            ("New program check (AI)", "not known".into()),
         ];
         p.dry_run = None;
         let report = QuickScanReport {
@@ -1203,7 +1239,7 @@ mod tests {
             who: nobody(),
         });
         assert!(!page.contains("<b>on</b>"), "{page}");
-        assert!(page.contains("not known") && page.contains("Dry run:</b> not known"));
+        assert!(page.contains("not known") && page.contains("(dry run):</b> not known"));
         assert!(page.contains("4 cloud-only file(s)"));
         assert!(page.contains("2 place(s) on the never-scan list were not checked"));
         assert!(

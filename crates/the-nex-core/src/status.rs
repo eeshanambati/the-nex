@@ -147,6 +147,9 @@ pub struct EngineStatus {
     /// Likewise for `--never-scan` and `--scan-again`.
     #[serde(default)]
     pub can_never_scan: bool,
+    /// Likewise for `--trust-folder` and `--untrust-folder`.
+    #[serde(default)]
+    pub can_trust_folders: bool,
 }
 
 impl EngineStatus {
@@ -193,6 +196,7 @@ pub fn build_status(
         full_disk_access: telemetry.full_disk_access(),
         can_allow: true,
         can_never_scan: true,
+        can_trust_folders: true,
     }
 }
 

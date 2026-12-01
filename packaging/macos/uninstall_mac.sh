@@ -1,6 +1,7 @@
 #!/bin/bash
 # Removes The Nex's LaunchDaemon, notifier LaunchAgent and canaries.
-# --purge also deletes /Library/Application Support/TheNex (logs, model, quarantined files).
+# --purge also deletes /Library/Application Support/TheNex (logs, model, settings). Quarantined
+# files are someone's files: they are kept in its Quarantine folder, to delete by hand.
 set -euo pipefail
 
 if [[ ${EUID} -ne 0 ]]; then
@@ -49,8 +50,19 @@ for dir in /Users/*/Desktop /Users/*/Documents; do
 done
 
 if [[ ${PURGE} -eq 1 ]]; then
-  rm -rf "${DATA_DIR}"
-  echo "Deleted ${DATA_DIR}"
+  # Quarantine, and an older one set aside as Quarantine.planted-N.
+  KEPT=0
+  for dir in "${DATA_DIR}"/Quarantine*; do
+    [[ -d "${dir}" && -n "$(ls -A "${dir}" 2>/dev/null)" ]] && KEPT=1
+  done
+  if [[ ${KEPT} -eq 1 ]]; then
+    find "${DATA_DIR}" -mindepth 1 -maxdepth 1 ! -name 'Quarantine*' -exec rm -rf {} +
+    echo "Deleted ${DATA_DIR} except its Quarantine folders: the files The Nex set aside are kept."
+    echo "Delete them yourself once you no longer need them."
+  else
+    rm -rf "${DATA_DIR}"
+    echo "Deleted ${DATA_DIR}"
+  fi
 else
   echo "Kept ${DATA_DIR} (quarantine, logs, model). Re-run with --purge to delete it."
 fi

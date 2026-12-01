@@ -1008,6 +1008,8 @@ fn scan_and_respond_with(
     let restored = quarantine::was_restored(cfg, path, digest);
     let action = if restored {
         format!("ALERT_ONLY: {}", quarantine::RESTORED_BY_USER)
+    } else if cfg.in_work_folder(path) {
+        format!("ALERT_ONLY: {}", crate::ai_policy::IN_WORK_FOLDER)
     } else if cfg.is_dry_run() {
         "DRY_RUN: would quarantine".to_string()
     } else {

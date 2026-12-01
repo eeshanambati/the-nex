@@ -348,8 +348,9 @@ function typeClass(type) {
 
 function actionLabel(action) {
   const text = String(action || "");
-  if (text.startsWith("DRY_RUN")) return "Only watched";
+  if (text.startsWith("DRY_RUN")) return "Look-only (nothing done)";
   if (text.includes("QUARANTINE_FAILED") || text === "TERMINATE_FAILED") return "Failed";
+  if (text.includes("NOT_QUARANTINED")) return "Stopped, file kept";
   if (text.startsWith("TERMINATED") && text.includes("QUARANTINED")) return "Stopped and held";
   if (text.startsWith("QUARANTINED")) return "Held";
   if (text.startsWith("TERMINATED")) return "Stopped";
@@ -465,12 +466,22 @@ function focusEngine(engine) {
   });
 }
 
+/** The five checks: plain name, one plain sentence, and the name used in the code and logs. */
+const ENGINE_NAMES = [
+  ["known_bad", "Known threats check", "Compares every file and program with a list of malware that is already known.", "known-malware list (known_bad)"],
+  ["zip_bomb", "Compressed file check", "Spots zip files (and zip-based ones such as .jar or .docx) built to fill up the computer, before anything opens them.", "zip-bomb check (zip_bomb)"],
+  ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
+  ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
+  ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
+];
+
+/** Home tiles: the same plain names as the Protection page, with a shorter line each. */
 const ENGINES = [
-  ["known_bad", "Known malware", "Compares files and programs with a list of known malware."],
-  ["zip_bomb", "Trick zip files", "Spots zip files built to fill up the computer, before they are opened."],
-  ["bin_ai", "New programs", "Gives programs from unknown makers a risk score."],
-  ["process_guard", "Dangerous commands", "Stops commands that attacks often use to download or hide things."],
-  ["canary", "Ransomware decoys", "Hidden decoy files that raise the alarm the moment something tampers with them."],
+  ["known_bad", "Known threats check", "Compares files and programs with a list of known malware."],
+  ["zip_bomb", "Compressed file check", "Spots zip files built to fill up the computer, before they are opened."],
+  ["bin_ai", "New program check (AI)", "Gives programs from unknown makers a risk score."],
+  ["process_guard", "Sneaky command guard", "Stops commands that attacks often use to download or hide things."],
+  ["canary", "Ransomware tripwire", "Hidden decoy files that raise the alarm when something tampers with them."],
 ];
 
 // Static icon markup for the Home tiles (24px grid, stroked like the rest of the app).
@@ -559,10 +570,15 @@ async function loadHomeExtras(force) {
 
 function buildEngineRows() {
   const rows = $("engine-rows");
-  for (const [engine, title, description] of ENGINES) {
+  for (const [engine, title, description, technical] of ENGINE_NAMES) {
     const thresholds = el("div", { className: "thresholds", attrs: { "data-thresholds": engine } });
     rows.append(el("div", { className: "row", attrs: { "data-engine-row": engine } }, [
-      el("div", {}, [el("h3", { text: title }), el("p", { className: "muted", text: description }), el("details", { className: "more" }, [el("summary", { text: "Technical details" }), thresholds])]),
+      el("div", {}, [
+        el("h3", { text: title }),
+        el("p", { className: "muted", text: description }),
+        el("p", { className: "muted small", text: `Technical name: ${technical}` }),
+        el("details", { className: "more" }, [el("summary", { text: "Technical details" }), thresholds]),
+      ]),
       el("button", { className: "switch", attrs: { role: "switch", "aria-checked": "false", "data-engine": engine, "aria-label": title } }),
     ]));
   }
@@ -596,7 +612,7 @@ function renderDashboard(d) {
     topText.textContent = "Not protected";
   } else if (d.dry_run) {
     topDot.className = "dot warn";
-    topText.textContent = "Only watching";
+    topText.textContent = "Look-only mode";
   } else {
     topDot.className = "dot ok";
     topText.textContent = "Protected";
@@ -608,7 +624,7 @@ function renderDashboard(d) {
     $("protection-text").textContent = "You're not protected";
   } else if (d.dry_run) {
     protection.className = "dot warn";
-    $("protection-text").textContent = "Only watching";
+    $("protection-text").textContent = "Look-only mode";
   } else {
     protection.className = "dot ok";
     $("protection-text").textContent = "You're protected";
@@ -616,7 +632,8 @@ function renderDashboard(d) {
   setCount($("stat-scanned"), d.scanned);
   setCount($("stat-threats"), d.threats_detected);
   // In dry run nothing is stopped: say what actually happened.
-  $("stat-threats-sub").textContent = d.dry_run ? "threats seen, not stopped" : "threats so far";
+  $("stat-threats-label").textContent = "Threats";
+  $("stat-threats-sub").textContent = d.dry_run ? "found; look-only mode stopped none" : "found so far";
   setCount($("stat-quarantined"), d.quarantined);
   renderProtection(d);
   renderHome(d);
@@ -686,10 +703,10 @@ function protectionItems(d) {
   return [
     { ok: d.daemon.online, text: "The background service is off", goto: "settings" },
     { ok: on === 5, text: `${on} of 5 protections are on`, goto: "engines" },
-    ...(t.known_bad_enabled ? [{ ok: Boolean(d.known_bad && d.known_bad.loaded), text: "No list of known malware installed", goto: "engines" }] : []),
-    { ok: Boolean(d.model_loaded), text: "The risk score model is not loaded", goto: "engines", focus: "bin_ai" },
+    ...(t.known_bad_enabled ? [{ ok: Boolean(d.known_bad && d.known_bad.loaded), text: "Known threats check: no list of known malware installed", goto: "engines" }] : []),
+    { ok: Boolean(d.model_loaded), text: "New program check (AI): its model is not loaded", goto: "engines", focus: "bin_ai" },
     { ok: decoys > 0 && d.canaries_intact === decoys, text: `${d.canaries_intact} of ${decoys} decoy files in place`, goto: "canaries" },
-    { ok: !d.dry_run, text: "Only watching: nothing is stopped", goto: "engines" },
+    { ok: !d.dry_run, text: "Look-only mode is on: nothing is stopped", goto: "engines" },
   ];
 }
 
@@ -1078,6 +1095,109 @@ async function loadNeverScan() {
   }));
 }
 
+/** The "Trusted work folders" panel on the Exceptions page. */
+async function loadWorkFolders() {
+  let list = [];
+  let problem = "";
+  try {
+    list = await call("list_work_folders");
+  } catch (error) {
+    problem = errorText(error);
+  }
+  $("work-empty").textContent = problem || "No folder is trusted.";
+  $("work-empty").hidden = list.length > 0;
+  const armed = (place) => confirming("untrust_work_folder", place.path);
+  replaceIfChanged($("work-list"), JSON.stringify([list, list.map(armed)]), () => list.map((place) => {
+    const remove = el("button", {
+      className: "btn btn-small",
+      text: armed(place) ? "Confirm: stop trusting" : "Stop trusting",
+      attrs: { type: "button", "aria-label": `Stop trusting ${place.path}` },
+    });
+    remove.addEventListener("click", async (event) => {
+      if (!armed(place)) {
+        state.confirm = { action: "untrust_work_folder", id: place.path, at: Date.now(), until: Date.now() + CONFIRM_MS };
+        loadWorkFolders();
+        setTimeout(loadWorkFolders, CONFIRM_MS + 50);
+        return;
+      }
+      if (event.detail > 1 || Date.now() - state.confirm.at < 400) return; // a double-click must not confirm
+      state.confirm = null;
+      remove.disabled = true;
+      try {
+        notice(await call("untrust_work_folder", { path: place.path }), false);
+      } catch (error) {
+        notice(errorText(error), true);
+      }
+      await loadWorkFolders();
+    });
+    return el("li", { className: "allowed-item" }, [
+      el("span", {}, [
+        el("code", { text: place.path }),
+        el("span", { className: "cell-sub", text: `Trusted ${formatDateTime(place.added_at)}` }),
+      ]),
+      remove,
+    ]);
+  }));
+}
+
+// Two steps, as for "Never scan": find the folder and show its real path, then trust that one.
+let workChosen = null;
+
+function showWorkChoice(place, note) {
+  workChosen = place && { path: place.path, at: Date.now() };
+  $("work-add").textContent = place ? "Confirm" : "Trust";
+  $("work-note").textContent = place
+    ? `About to trust this folder and everything in it: ${place.path}. The Nex will still report what it finds there. Press Confirm, then approve it as an administrator.`
+    : note || "";
+}
+
+async function addWorkFolder(event) {
+  event.preventDefault();
+  const path = $("work-path").value;
+  if (!path.trim()) return showWorkChoice(null, "Paste the full path of a project folder first, or press Find my projects.");
+  if (workChosen && Date.now() - workChosen.at < 400) return; // a double-click must not confirm
+  const chosen = workChosen;
+  $("work-add").disabled = true;
+  try {
+    if (!chosen) {
+      const place = await call("find_work_folder", { path });
+      if ($("work-path").value === path) showWorkChoice(place); // else it was edited meanwhile
+      return;
+    }
+    notice(await call("trust_work_folder", { path: chosen.path }), false);
+    $("work-path").value = "";
+    showWorkChoice(null);
+    replaceIfChanged($("work-suggestions"), "[]", () => []);
+    await loadWorkFolders();
+  } catch (error) {
+    showWorkChoice(null, errorText(error));
+  } finally {
+    $("work-add").disabled = false;
+  }
+}
+
+/** Offers project folders found in the usual places; nothing is trusted until one is confirmed. */
+async function findProjects() {
+  $("work-find").disabled = true;
+  try {
+    const found = await call("suggest_work_folders");
+    showWorkChoice(null, found.length ? "Choose one, then confirm it." : "No project folders were found in the usual places. Paste the path of yours.");
+    replaceIfChanged($("work-suggestions"), JSON.stringify(found), () => found.map((path) => {
+      const pick = el("button", { className: "btn btn-small", text: "Choose", attrs: { type: "button", "aria-label": `Choose ${path}` } });
+      pick.addEventListener("click", () => {
+        $("work-path").value = path;
+        showWorkChoice(null);
+        $("work-form").requestSubmit();
+      });
+      return el("li", { className: "allowed-item" }, [el("span", {}, [el("code", { text: path })]), pick]);
+    }));
+  } catch (error) {
+    showWorkChoice(null, errorText(error));
+  } finally {
+    $("work-find").disabled = false;
+  }
+}
+
 // Two steps: the first finds the place and shows its real path, the second lists that very place.
 let skipChosen = null;
 
@@ -1120,11 +1240,25 @@ function takeDrop(paths) {
     notice("Drop one folder or file at a time.", true);
     return true;
   }
-  $("skip-path").value = paths[0];
-  showSkipChoice(null);
-  $("skip-path").scrollIntoView({ block: "center" });
-  $("skip-form").requestSubmit();
+  routeDrop(paths[0]);
   return true;
+}
+
+/** A dropped folder that can be a trusted work folder goes there, which is what a developer means;
+ * a file, or a place too broad to trust, goes to the "Never scan" box. Either is confirmed first. */
+async function routeDrop(path) {
+  let work = false;
+  try {
+    await call("find_work_folder", { path });
+    work = true;
+  } catch (_) {
+    work = false;
+  }
+  const [input, form] = work ? ["work-path", "work-form"] : ["skip-path", "skip-form"];
+  (work ? showWorkChoice : showSkipChoice)(null);
+  $(input).value = path;
+  $(input).scrollIntoView({ block: "center" });
+  $(form).requestSubmit();
 }
 
 /* ---- Scheduled scan and summary report (Settings) ------------------------------------------ */
@@ -1216,6 +1350,7 @@ async function refresh(force) {
     state.quarantine = quarantine;
     renderQuarantine();
     if (state.page === "exceptions") {
+      await loadWorkFolders();
       await loadAllowed();
       await loadNeverScan();
     }
@@ -1344,7 +1479,7 @@ function showScanReport(report) {
   const folders = report.roots.length;
   const notes = [
     `${count(report.files_scanned)} of ${count(report.files_examined)} files inspected in ${took} across ${folders} folder${folders === 1 ? "" : "s"}`,
-    full ? "report only: nothing was moved" : report.dry_run ? "dry run: nothing was moved" : "",
+    full ? "report only: nothing was moved" : report.dry_run ? "look-only mode: nothing was moved" : "",
     report.cloud_skipped ? `${count(report.cloud_skipped)} cloud-only items skipped (not downloaded)` : "",
     report.never_scan ? `${count(report.never_scan)} never-scan place${report.never_scan === 1 ? "" : "s"} not checked` : "",
     report.truncated ? "stopped at the file limit" : "",
@@ -1634,6 +1769,9 @@ function wire() {
   });
   $("skip-form").addEventListener("submit", addNeverScan);
   $("skip-path").addEventListener("input", () => showSkipChoice(null));
+  $("work-form").addEventListener("submit", addWorkFolder);
+  $("work-path").addEventListener("input", () => showWorkChoice(null));
+  $("work-find").addEventListener("click", findProjects);
   $("install-service").addEventListener("click", () => busy("install-service", "Installing…", async () => {
     notice(await call("install_service"), false);
   }));

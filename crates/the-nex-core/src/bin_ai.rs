@@ -17,7 +17,7 @@ use serde::Serialize;
 use sha2::Digest;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -802,6 +802,73 @@ pub fn detection_details(
     details
 }
 
+/// Python and Node.js modules: loaded by an interpreter, they cannot start by themselves, and
+/// developer tools unpack hundreds of unsigned ones (a one-file PyInstaller build does so in the
+/// temporary folder on every start). The AI reports them and never moves them, when the file's
+/// own header says it is a library: a program renamed to `.pyd` is still a program.
+const NATIVE_MODULE_EXTENSIONS: &[&str] = &["pyd", "node"];
+pub const NATIVE_MODULE: &str = "a Python or Node.js module, which cannot start by itself";
+
+fn is_native_module(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        let ext = ext.to_string_lossy().to_ascii_lowercase();
+        NATIVE_MODULE_EXTENSIONS.contains(&ext.as_str())
+    })
+}
+
+/// True when the file's header says it is a library: a Windows DLL, or a Mach-O bundle or
+/// dynamic library. Neither can be started as a program.
+fn is_library(path: &Path) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut head = Vec::new();
+    if (&file).take(4096).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    // A universal Mac file: the first slice's own header says what it is.
+    if head.starts_with(&[0xca, 0xfe, 0xba, 0xbe]) {
+        let Some(at) = be_u32(&head, 16) else {
+            return false;
+        };
+        let mut slice = Vec::new();
+        let found = (&file).seek(SeekFrom::Start(u64::from(at)));
+        return found.is_ok()
+            && (&file).take(16).read_to_end(&mut slice).is_ok()
+            && library_header(&slice);
+    }
+    library_header(&head)
+}
+
+fn be_u32(head: &[u8], at: usize) -> Option<u32> {
+    let b = head.get(at..at.checked_add(4)?)?;
+    Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+fn library_header(head: &[u8]) -> bool {
+    if head.starts_with(b"MZ") {
+        // The PE characteristics, 22 bytes after the "PE\0\0" signature: 0x2000 is a DLL.
+        let Some(pe) = le_u32(head, 0x3c).map(|at| at as usize) else {
+            return false;
+        };
+        let flags = le_u16(head, pe + 22).unwrap_or(0);
+        return le_u32(head, pe) == Some(0x4550) && flags & 0x2000 != 0;
+    }
+    // Mach-O as Apple's tools write it, 64 or 32 bit: file type 6 is a dylib, 8 a bundle.
+    let mach_o = matches!(le_u32(head, 0), Some(0xfeed_facf | 0xfeed_face));
+    mach_o && matches!(le_u32(head, 12), Some(6 | 8))
+}
+
+fn le_u16(head: &[u8], at: usize) -> Option<u16> {
+    let b = head.get(at..at.checked_add(2)?)?;
+    Some(u16::from_le_bytes([b[0], b[1]]))
+}
+
+fn le_u32(head: &[u8], at: usize) -> Option<u32> {
+    let b = head.get(at..at.checked_add(4)?)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
 /// Scores an untrusted binary and, if it crosses the threshold, lets `ai_policy` decide what
 /// may happen (quarantine, dry-run record, or alert only). None when the file is trusted or
 /// not a parseable executable.
@@ -848,6 +915,14 @@ pub fn scan_and_respond(
         explanation: &details,
         data_dir: &cfg.base_dir,
     });
+    let action = ai_policy::spare_work(action, || cfg.in_work_folder(path));
+    let module = is_native_module(path) && is_library(path);
+    let action = match action {
+        ai_policy::Action::Quarantine | ai_policy::Action::WouldQuarantine if module => {
+            ai_policy::Action::Alert(NATIVE_MODULE)
+        }
+        other => other,
+    };
     let restored =
         action != ai_policy::Action::Ignore && quarantine::was_restored(cfg, path, digest);
     let action = match action {
@@ -1212,5 +1287,53 @@ mod tests {
         );
         assert!(profile.section_count > 0 && profile.max_section_entropy > 0.0);
         assert!(profile.import_count > 0, "{profile:?}");
+    }
+}
+
+#[cfg(test)]
+mod module_tests {
+    use super::*;
+
+    #[test]
+    fn python_and_node_modules_are_known_by_their_kind() {
+        assert!(is_native_module(Path::new("_MEI123/x.cp312-win_amd64.pyd")));
+        assert!(is_native_module(Path::new("build/Release/addon.NODE")));
+        assert!(!is_native_module(Path::new("setup.exe")));
+        assert!(!is_native_module(Path::new("pyd")));
+    }
+
+    #[test]
+    fn a_universal_mac_library_is_a_library() {
+        let mut fat = vec![0u8; 4096 + 32];
+        fat[..4].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbe]);
+        fat[16..20].copy_from_slice(&4096u32.to_be_bytes());
+        fat[4096..4100].copy_from_slice(&0xfeed_facf_u32.to_le_bytes());
+        fat[4096 + 12] = 8; // a bundle
+        let path = std::env::temp_dir().join(format!("thenex-fat-{}.node", std::process::id()));
+        fs::write(&path, &fat).unwrap();
+        assert!(is_library(&path));
+        fat[4096 + 12] = 2; // an executable
+        fs::write(&path, &fat).unwrap();
+        assert!(!is_library(&path));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn only_a_library_header_counts_as_a_module() {
+        let mut pe = vec![0u8; 0x80];
+        pe[..2].copy_from_slice(b"MZ");
+        pe[0x3c] = 0x40;
+        pe[0x40..0x44].copy_from_slice(b"PE\0\0");
+        pe[0x56] = 0x02; // an executable
+        assert!(!library_header(&pe));
+        pe[0x57] = 0x20; // 0x2000: a DLL
+        assert!(library_header(&pe));
+        let mut mach = vec![0u8; 32];
+        mach[..4].copy_from_slice(&0xfeed_facf_u32.to_le_bytes());
+        mach[12] = 2; // an executable
+        assert!(!library_header(&mach));
+        mach[12] = 8; // a bundle
+        assert!(library_header(&mach));
+        assert!(!library_header(b"MZ"));
     }
 }

@@ -1,16 +1,17 @@
 use crate::config::{AppConfig, Engine};
 use crate::logger;
 use crate::platform;
+use crate::process_guard;
 use crate::quarantine::{self, Severity, ThreatEvent};
 use crate::status::{CanaryStatus, Telemetry};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -24,6 +25,12 @@ const RECV_TIMEOUT: Duration = Duration::from_millis(500);
 const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(5);
 const HUNT_COOLDOWN: Duration = Duration::from_secs(3);
+/// A program is stopped only when this many different decoys changed within `BULK_WINDOW`:
+/// ransomware goes through folders, while a single decoy can change because a sync, backup or
+/// clean-up tool touched it. One changed decoy is reported, with the busiest writer named.
+const BULK_DECOYS: usize = 2;
+const BULK_WINDOW: Duration = Duration::from_secs(120);
+const ONE_DECOY: &str = "ALERT_ONLY: only one decoy changed, so nothing was stopped";
 const HUNT_WINDOW: Duration = Duration::from_millis(300);
 const ACTIVE_WRITE_BYTES: u64 = 4096;
 const READ_RETRIES: u32 = 3;
@@ -282,7 +289,12 @@ pub struct CanaryManager {
     dirs: Vec<PathBuf>,
     deployed: HashSet<String>,
     self_write: Arc<AtomicU64>,
-    last_hunt: Option<Instant>,
+    /// When The Nex itself last wrote each decoy (`platform::path_key`, `now_millis`).
+    written: Mutex<HashMap<String, u64>>,
+    /// When the last hunt ran, and whether it could stop a program.
+    last_hunt: Option<(Instant, bool)>,
+    /// Decoys that changed lately (`platform::path_key`), and when.
+    recent: Vec<(String, Instant)>,
 }
 
 impl CanaryManager {
@@ -292,7 +304,9 @@ impl CanaryManager {
             dirs: dedup_dirs(dirs),
             deployed: HashSet::new(),
             self_write: Arc::new(AtomicU64::new(0)),
+            written: Mutex::default(),
             last_hunt: None,
+            recent: Vec::new(),
         }
     }
 
@@ -366,7 +380,18 @@ impl CanaryManager {
             platform::set_hidden_file(path);
         }
         self.self_write.store(now_millis(), Ordering::SeqCst);
+        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        written.insert(platform::path_key(path), now_millis());
         result
+    }
+
+    /// True for a decoy The Nex itself rewrote a moment ago: the change seen is its own. Only that
+    /// decoy: ransomware changes several within milliseconds, and each one counts.
+    fn just_written(&self, canary: &Path) -> bool {
+        let written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = platform::path_key(canary);
+        let at = written.get(&key).copied().unwrap_or(0);
+        self.in_cooldown() && now_millis().saturating_sub(at) < SELF_WRITE_COOLDOWN_MS
     }
 
     /// Takes our own unchanged decoys out of folders that were put on the never-scan list.
@@ -417,13 +442,10 @@ impl CanaryManager {
     }
 
     pub fn handle_fs_event(&mut self, path: &Path) {
-        if self.in_cooldown() {
-            return;
-        }
         let Some((canary, index)) = self.resolve(path) else {
             return;
         };
-        if !canary.parent().is_some_and(is_real_dir) {
+        if self.just_written(&canary) || !canary.parent().is_some_and(is_real_dir) {
             return;
         }
         let state = check_canary(&canary, index);
@@ -468,14 +490,38 @@ impl CanaryManager {
                 ));
             }
         }
-        self.hunt(canary);
-    }
-
-    fn hunt(&mut self, trigger: &Path) {
-        if self.last_hunt.is_some_and(|t| t.elapsed() < HUNT_COOLDOWN) {
+        // A decoy that cannot be read proves nothing about who changed it: a backup or sync tool
+        // may hold it open, or its permissions changed. That is reported, and nothing stopped.
+        if state == CanaryState::Unreadable {
             return;
         }
-        self.last_hunt = Some(Instant::now());
+        let changed = self.note_change(canary);
+        self.hunt(canary, changed >= BULK_DECOYS);
+    }
+
+    /// Notes a changed decoy; how many different decoys changed within `BULK_WINDOW`.
+    fn note_change(&mut self, canary: &Path) -> usize {
+        let key = platform::path_key(canary);
+        let fresh = |(other, at): &(String, Instant)| at.elapsed() < BULK_WINDOW && *other != key;
+        self.recent.retain(fresh);
+        self.recent.push((key, Instant::now()));
+        self.recent.len()
+    }
+
+    /// True while an earlier hunt holds this one back. A hunt that may stop a program is not held
+    /// back by one that only reported.
+    fn held_back(&self, may_stop: bool) -> bool {
+        match self.last_hunt {
+            Some((at, stopping)) => at.elapsed() < HUNT_COOLDOWN && (stopping || !may_stop),
+            None => false,
+        }
+    }
+
+    fn hunt(&mut self, trigger: &Path, may_stop: bool) {
+        if self.held_back(may_stop) {
+            return;
+        }
+        self.last_hunt = Some((Instant::now(), may_stop));
 
         let mut sys = System::new();
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, hunt_refresh_kind());
@@ -492,9 +538,13 @@ impl CanaryManager {
         let found = sys
             .process(suspect.pid)
             .map(|p| (p.start_time(), program_identity(p)));
-        let action = if !may_terminate(suspect.exe.as_deref(), platform::is_trusted_binary) {
+        let action = if !may_stop {
+            ONE_DECOY.to_string()
+        } else if !may_terminate(suspect.exe.as_deref(), platform::is_trusted_binary) {
             "ALERT_ONLY: the busiest writer is a properly signed app, so it was not stopped"
                 .to_string()
+        } else if process_guard::is_own_program_in_work(&self.cfg, &mut sys, suspect.pid) {
+            format!("ALERT_ONLY: {}", crate::ai_policy::IN_WORK_FOLDER)
         } else if self.cfg.is_dry_run() {
             "DRY_RUN: would terminate process".to_string()
         } else if kill_if_still(&mut sys, suspect.pid, found) {
@@ -736,6 +786,36 @@ mod tests {
             remove_canaries(&AppConfig::for_base_dir(&dir), std::slice::from_ref(&dir)),
             CANARY_FILE_NAMES.len()
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_changed_decoy_is_reported_and_several_may_stop_a_program() {
+        let dir = temp_dir();
+        let cfg = Arc::new(AppConfig::for_base_dir(&dir.join("base")));
+        let mut manager = CanaryManager::new(cfg, vec![dir.clone()]);
+        assert_eq!(manager.note_change(&dir.join("a")), 1);
+        let again = manager.note_change(&dir.join("a"));
+        assert_eq!(again, 1, "the same decoy again");
+        assert_eq!(manager.note_change(&dir.join("b")), BULK_DECOYS);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_decoy_just_rewritten_is_held_back() {
+        let dir = temp_dir();
+        let cfg = Arc::new(AppConfig::for_base_dir(&dir.join("base")));
+        let mut manager = CanaryManager::new(cfg, vec![dir.clone()]);
+        assert_eq!(manager.deploy_all(), CANARY_FILE_NAMES.len());
+        let (first, index) = manager.deployed_canaries()[0].clone();
+        let (second, _) = manager.deployed_canaries()[1].clone();
+        assert!(manager.just_written(&first));
+        assert!(manager.just_written(&second));
+        manager.written.lock().unwrap().clear();
+        manager.write_canary(&first, index).unwrap();
+        assert!(manager.just_written(&first));
+        // Another decoy's change counts at once.
+        assert!(!manager.just_written(&second));
         let _ = fs::remove_dir_all(&dir);
     }
 

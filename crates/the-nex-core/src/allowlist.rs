@@ -522,7 +522,7 @@ pub fn add(cfg: &AppConfig, entry: AllowedFile) -> io::Result<bool> {
     check_type(&entry.threat_type).map_err(invalid)?;
     if cfg.known_bad.contains(&digest_of(&hash)) {
         return Err(invalid(
-            "it is on the known-malware list and can never be allowed",
+            "it is on the Known threats list and can never be allowed",
         ));
     }
     let _lock = lock(&cfg.allowed_file, LOCK_WAIT)?;

@@ -8,7 +8,7 @@ use the_nex_core::bin_ai::BinaryAiScanner;
 use the_nex_core::config::{self, AppConfig, CliArgs, Mode, RuntimeToggles};
 use the_nex_core::engine;
 use the_nex_core::quarantine::{self, QuarantineMeta, Severity, ThreatEvent};
-use the_nex_core::skiplist;
+use the_nex_core::skiplist::{self, Places};
 use the_nex_core::{canary, logger, notifier, platform};
 
 fn main() -> ExitCode {
@@ -44,6 +44,15 @@ fn main() -> ExitCode {
             ["Removed", "Not listed"],
         ),
         Mode::ListNeverScan => list_never_scan(&args),
+        Mode::TrustFolder(path) => changed(
+            skiplist::add_to(Places::WorkFolders, &cli_config(&args), path, true),
+            ["Trusted", "Already trusted"],
+        ),
+        Mode::UntrustFolder(path) => changed(
+            skiplist::remove_from(Places::WorkFolders, &cli_config(&args), path),
+            ["No longer trusted", "Not trusted"],
+        ),
+        Mode::ListWorkFolders => list_work_folders(&args),
         Mode::Set(engine, enabled) => update_settings(&args, |t| t.set(*engine, *enabled)),
         Mode::SetSchedule(schedule) => update_settings(&args, |t| t.scan_schedule = *schedule),
         Mode::QuickScan => scan(&args, engine::ScanKind::Quick),
@@ -243,6 +252,15 @@ fn list_never_scan(args: &CliArgs) -> ExitCode {
     let cfg = AppConfig::from_cli(args);
     report(
         skiplist::load(&cfg.skipped_file, config::running_privileged())
+            .map(|places| serde_json::to_string_pretty(&places).unwrap_or_default())
+            .map_err(String::from),
+    )
+}
+
+fn list_work_folders(args: &CliArgs) -> ExitCode {
+    let cfg = AppConfig::from_cli(args);
+    report(
+        skiplist::load_work_folders(&cfg.trusted_file, config::running_privileged())
             .map(|places| serde_json::to_string_pretty(&places).unwrap_or_default())
             .map_err(String::from),
     )

@@ -50,7 +50,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 pub const SELF_EXE_NAME: &str = "the-nex.exe";
 const SERVICE_DISPLAY_NAME: &str = "The Nex Endpoint Protection";
 const SERVICE_DESCRIPTION: &str =
-    "Real-time ransomware canary, zip bomb, malicious binary and living-off-the-land script protection.";
+    "Checks new files and programs on this PC and stops ransomware, sneaky commands and trick zip files.";
 const RUN_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "TheNexNotifier";
 const USER_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -426,6 +426,21 @@ fn has_valid_authenticode(path: &Path) -> bool {
 /// Admin-only system/program folders, or a valid embedded Authenticode signature.
 pub fn is_trusted_binary(path: &Path) -> bool {
     is_in_trusted_root(path) || has_valid_authenticode(path)
+}
+
+/// True when `path` is on a drive that can be taken out or swapped for another under the same
+/// letter (USB stick, memory card, CD or a mounted disk image), on a network drive, or on one
+/// whose kind cannot be told.
+pub fn on_removable_or_network_drive(path: &Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    let Some(root) = path.to_str().and_then(|p| p.get(..3)) else {
+        return true;
+    };
+    let wide: Vec<u16> = root.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated drive root such as "D:\".
+    let kind = unsafe { GetDriveTypeW(wide.as_ptr()) };
+    // 0 unknown, 1 no such root, 2 removable, 4 network, 5 CD or disk image.
+    matches!(kind, 0 | 1 | 2 | 4 | 5)
 }
 
 pub fn program_file(process: &sysinfo::Process) -> Option<PathBuf> {
@@ -1062,6 +1077,7 @@ pub fn install_service(fresh_data: bool) -> Result<String, String> {
         &AppConfig::for_base_dir(&base),
         fresh_data,
     ));
+    notes.extend(config::look_only_if_new(&AppConfig::for_base_dir(&base)));
     let exe = place_engine(&source, &base, &mut notes)?;
 
     let info = service_info(exe.clone());
@@ -1387,7 +1403,7 @@ mod tray {
 
     fn tooltip(cfg: &AppConfig, alerts: u64, last_alert: Option<&str>) -> String {
         let state = match status::read_status(&cfg.status_file) {
-            Some(s) if s.is_fresh() && s.dry_run => "Protected (dry run)",
+            Some(s) if s.is_fresh() && s.dry_run => "Look-only mode · nothing is stopped",
             Some(s) if s.is_fresh() => "Protected",
             _ => "Service offline",
         };
@@ -1460,8 +1476,8 @@ mod tray {
                     state.last_alert = Some(format!(
                         "{} {}: {}",
                         last.timestamp.with_timezone(&chrono::Local).format("%H:%M"),
-                        last.threat_type,
-                        last.action_taken
+                        quarantine::plain_threat(&last.threat_type),
+                        quarantine::plain_action(&last.action_taken)
                     ));
                 }
                 Some(fresh)

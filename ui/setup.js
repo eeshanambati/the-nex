@@ -11,8 +11,8 @@
   const UPDATE_NOTE = "After The Nex is updated, macOS may ask for this again: switch it off and on once more.";
 
   const ENGINES = [
-    ["known_bad_enabled", "Known malware"], ["zip_bomb_enabled", "Trick zip files"], ["bin_ai_enabled", "New programs"],
-    ["process_guard_enabled", "Dangerous commands"], ["canary_enabled", "Ransomware decoys"],
+    ["known_bad_enabled", "Known threats check"], ["zip_bomb_enabled", "Compressed file check"], ["bin_ai_enabled", "New program check (AI)"],
+    ["process_guard_enabled", "Sneaky command guard"], ["canary_enabled", "Ransomware tripwire"],
   ];
 
   /** states: ok (done), todo (needs you), unknown (cannot tell), info (shown, never counted). */
@@ -62,27 +62,27 @@
     if (d.dry_run) {
       Object.assign(protection, {
         state: "todo",
-        text: "Dry Run is on: threats are noticed and logged, but nothing is moved or stopped. Turn it off to protect for real.",
-        action: { id: "dry_run_off", label: "Turn off Dry Run" },
+        text: "Look-only mode (dry run) is on: The Nex tells you what it finds but never stops, moves or deletes anything. Turn it off to protect for real.",
+        action: { id: "dry_run_off", label: "Turn off Look-only mode" },
       });
     } else if (!online) {
-      Object.assign(protection, { state: "unknown", text: "Dry Run is off, but protection only works while the service is running." });
+      Object.assign(protection, { state: "unknown", text: "Look-only mode is off, but protection only works while the service is running." });
     } else if (!toggles) {
-      Object.assign(protection, { state: "unknown", text: "Dry Run is off, but which checks are switched on could not be read." });
+      Object.assign(protection, { state: "unknown", text: "Look-only mode is off, but which checks are switched on could not be read." });
     } else if (off.length) {
       Object.assign(protection, { state: "todo", text: `Switched off: ${off.join(", ")}. Turn ${off.length === 1 ? "it" : "them"} on in Protection, or that protection is missing.` });
     } else if (toggles.bin_ai_enabled && d.model_loaded === false) {
-      Object.assign(protection, { state: "todo", text: "The check of new programs is switched on, but its model is not loaded, so that check is not working. Restarting or reinstalling the service usually fixes it." });
+      Object.assign(protection, { state: "todo", text: "The New program check (AI) is switched on, but its model is not loaded, so that check is not working. Restarting or reinstalling the service usually fixes it." });
     } else if (toggles.bin_ai_enabled && d.model_loaded !== true) {
-      Object.assign(protection, { state: "unknown", text: "Dry Run is off, but whether the AI model is loaded could not be read." });
+      Object.assign(protection, { state: "unknown", text: "Look-only mode is off, but whether the AI model is loaded could not be read." });
     } else {
-      Object.assign(protection, { state: "ok", text: "Dry Run is off and every check that can run is on: threats are quarantined or stopped as they appear." });
+      Object.assign(protection, { state: "ok", text: "Look-only mode is off and every check that can run is on: threats are quarantined or stopped as they appear." });
     }
     rows.push(protection);
 
     const list = d.known_bad && d.known_bad.loaded ? d.known_bad : null;
     rows.push({
-      id: "list", title: "Known-malware list", state: "info", tone: list ? "green" : "gray",
+      id: "list", title: "Known threats check", state: "info", tone: list ? "green" : "gray",
       pill: list ? "Loaded" : "Not available yet",
       text: list
         ? `${Number(list.entries).toLocaleString("en-US")} known threats are checked by fingerprint.`
@@ -93,7 +93,7 @@
     const intact = Number(d.canaries_intact) || 0;
     const watching = !toggles || toggles.canary_enabled !== false;
     rows.push(canaries > 0 && intact === canaries && !watching
-      ? { id: "decoys", title: "Decoy files", state: "todo", text: `All ${canaries} decoy files are in place, but Ransomware decoys is switched off, so changes to them are not noticed. Turn it on in Protection.` }
+      ? { id: "decoys", title: "Decoy files", state: "todo", text: `All ${canaries} decoy files are in place, but the Ransomware tripwire is switched off, so changes to them are not noticed. Turn it on in Protection.` }
       : canaries > 0 && intact === canaries
       ? { id: "decoys", title: "Decoy files", state: "ok", text: `All ${canaries} decoy files are in place. They reveal ransomware the moment one changes.` }
       : {

@@ -191,18 +191,18 @@
             <button class="stat" type="button" data-goto="activity" title="Open the activity list">
               <span class="card-label">Checked</span>
               <b class="stat-num" id="stat-scanned">0</b>
-              <span class="stat-sub">files and programs</span>
+              <span class="stat-sub">files and programs looked at</span>
             </button>
             <button class="stat" type="button" data-tone="alert" data-goto="activity" title="Open the activity list">
-              <span class="card-label">Stopped <span class="trend" id="stat-threats-trend" hidden></span></span>
+              <span class="card-label"><span id="stat-threats-label">Threats</span> <span class="trend" id="stat-threats-trend" hidden></span></span>
               <b class="stat-num" id="stat-threats">0</b>
-              <span class="stat-sub" id="stat-threats-sub">threats so far</span>
+              <span class="stat-sub" id="stat-threats-sub">found so far</span>
               <span class="spark" id="threat-spark" aria-hidden="true"></span>
             </button>
             <button class="stat" type="button" data-goto="quarantine" title="Open quarantine">
               <span class="card-label">Held</span>
               <b class="stat-num" id="stat-quarantined">0</b>
-              <span class="stat-sub">files in quarantine</span>
+              <span class="stat-sub">files moved somewhere safe; you can put them back</span>
             </button>
             <button class="stat" type="button" data-goto="canaries" title="Open the decoy files">
               <span class="card-label">Decoys</span>
@@ -229,13 +229,14 @@
             <div class="rows" id="engine-rows"></div>
           </div>
           <div class="panel">
-            <div class="panel-head"><h2>Only watch</h2></div>
+            <div class="panel-head"><h2>Look-only mode</h2></div>
             <div class="row">
               <div>
-                <h3>Dry run</h3>
-                <p class="muted">The Nex tells you what it finds but stops and moves nothing.</p>
+                <h3>Look-only mode (dry run)</h3>
+                <p class="muted">The Nex tells you what it finds but never stops, moves or deletes anything.</p>
+                <p class="muted small">Technical name: dry run (dry_run)</p>
               </div>
-              <button class="switch" role="switch" aria-checked="false" data-engine="dry_run" aria-label="Dry run"></button>
+              <button class="switch" role="switch" aria-checked="false" data-engine="dry_run" aria-label="Look-only mode (dry run)"></button>
             </div>
           </div>
           <details class="panel more">
@@ -420,6 +421,22 @@
         </section>
 
         <section class="page" id="page-exceptions">
+          <div class="panel" id="work-panel">
+            <div class="panel-head"><h2>Trusted work folders</h2></div>
+            <p class="muted">Your own project folders. The Nex still checks them and tells you what it finds, but it never stops, moves or deletes anything in them, or any program that runs from them: a program kept there, or a script there that Python, Node or PowerShell runs by its full path. Trust one project at a time: a whole drive, your home folder, Downloads, Desktop or Documents themselves, and a USB stick, CD or network drive cannot be trusted.</p>
+            <label class="field-label" for="work-path">Drop a project folder on this page, or paste its full path</label>
+            <form class="input-row" id="work-form">
+              <input class="text-input" id="work-path" type="text" maxlength="1200" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button class="btn" id="work-add" type="submit">Trust</button>
+              <button class="btn" id="work-find" type="button">Find my projects</button>
+            </form>
+            <p class="muted small" id="work-note" role="status"></p>
+            <ul class="paths" id="work-suggestions"></ul>
+            <ul class="paths" id="work-list"></ul>
+            <p class="empty" id="work-empty">No folder is trusted.</p>
+            <p class="muted small">Building a Python app with PyInstaller? A one-file build unpacks itself into the temporary folder, outside your project, every time it starts. Build it with <code>--onedir</code> so its files stay in your project folder. On Windows, a command your app starts is judged on its own: run PowerShell commands from a <code>.ps1</code> file in the project with <code>-NoProfile -File</code> and its full path.</p>
+          </div>
+
           <div class="panel">
             <div class="panel-head"><h2>Always allowed files</h2></div>
             <p class="muted">Exact files The Nex will not flag again. If one changes, it is checked again.</p>
@@ -429,8 +446,8 @@
 
           <div class="panel">
             <div class="panel-head"><h2>Never scan</h2></div>
-            <p class="muted">Folders and files The Nex does not open, move or delete, including anything put in them later. Malware in one of these places will not be noticed, so list only what you need to. Commands that look dangerous and ransomware decoys elsewhere are still watched.</p>
-            <label class="field-label" for="skip-path">Drop a folder or file on this page, or paste its full path</label>
+            <p class="muted">Folders and files The Nex does not open, move or delete, including anything put in them later. Malware in one of these places will not be noticed, so list only what you need to. The Sneaky command guard and the Ransomware tripwire still work everywhere else.</p>
+            <label class="field-label" for="skip-path">Drop a file, or a folder that cannot be a work folder, on this page, or paste its full path</label>
             <form class="input-row" id="skip-form">
               <input class="text-input" id="skip-path" type="text" maxlength="1200" autocomplete="off" autocapitalize="off" spellcheck="false">
               <button class="btn" id="skip-add" type="submit">Add</button>
@@ -515,7 +532,7 @@
   <script src="sync.js"></script>
   <div class="drop-overlay" id="drop-overlay" aria-hidden="true" hidden>
     <div class="drop-check"><b>Drop to check</b><span>Drop a file anywhere in this window. It is only read: nothing is moved, deleted or sent.</span></div>
-    <div class="drop-skip"><b>Drop to never scan</b><span>Drop a folder or file to leave it out of scans. It is not opened, and you confirm it first.</span></div>
+    <div class="drop-skip"><b>Drop to add an exception</b><span>A project folder goes to Trusted work folders, anything else to Never scan. It is not opened, and you confirm it first.</span></div>
   </div>
   <div id="nexbot" hidden></div>
   <script src="bot.js"></script>

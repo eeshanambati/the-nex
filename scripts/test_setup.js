@@ -53,10 +53,10 @@ for (const unreported of [null, undefined]) {
 }
 assert.strictEqual(row(S.checklist(good()), "disk").engine_path, undefined);
 
-// Dry Run is explained and has its own button; decoys offer create or repair.
+// Look-only mode (dry run) is explained and has its own button; decoys offer create or repair.
 m = S.checklist({ ...good(), dry_run: true });
 assert.strictEqual(row(m, "protection").state, "todo");
-assert.match(row(m, "protection").text, /Dry Run is on.*nothing is moved or stopped/);
+assert.match(row(m, "protection").text, /Look-only mode \(dry run\) is on.*never stops, moves or deletes anything/);
 assert.strictEqual(row(m, "protection").action.id, "dry_run_off");
 assert.strictEqual(row(S.checklist({ ...good(), canaries: [], canaries_intact: 0 }), "decoys").action.label, "Create decoy files");
 m = S.checklist({ ...good(), canaries_intact: 1 });
@@ -79,7 +79,7 @@ m = S.checklist({ ...good(), toggles: { ...good().toggles, known_bad_enabled: fa
 assert.strictEqual(m.allSet, true);
 m = S.checklist({ ...good(), known_bad: { loaded: true, entries: 5 }, toggles: { ...good().toggles, known_bad_enabled: false } });
 assert.strictEqual(m.allSet, false);
-assert.match(row(m, "protection").text, /Known malware/);
+assert.match(row(m, "protection").text, /Known threats check/);
 // Toggles not reported: cannot say protection is on.
 m = S.checklist({ ...good(), toggles: undefined });
 assert.strictEqual(row(m, "protection").state, "unknown");
@@ -100,7 +100,7 @@ m = S.checklist({ ...good(), model_loaded: undefined });
 assert.strictEqual(row(m, "protection").state, "unknown");
 assert.strictEqual(m.allSet, false);
 m = S.checklist({ ...good(), model_loaded: false, toggles: { ...good().toggles, bin_ai_enabled: false } });
-assert.match(row(m, "protection").text, /Switched off: New programs/);
+assert.match(row(m, "protection").text, /Switched off: New program check \(AI\)/);
 assert.match(row(S.checklist(good()), "protection").text, /every check that can run is on/);
 
 // Odd input does not throw.

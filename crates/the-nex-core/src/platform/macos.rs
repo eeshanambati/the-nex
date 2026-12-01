@@ -644,6 +644,7 @@ pub fn install_service(_fresh_data: bool) -> Result<String, String> {
 
     let cfg = AppConfig::for_base_dir(&config::default_base_dir());
     let mut notes = harden_data_dirs(&cfg);
+    notes.extend(config::look_only_if_new(&cfg));
     let engine = install_engine_copy(&exe, &cfg)?;
     write_job_file(DAEMON_PLIST, &daemon_plist(&engine, &cfg))?;
     write_job_file(AGENT_PLIST, &agent_plist(&engine))?;

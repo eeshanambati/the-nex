@@ -5,6 +5,11 @@
 //! whatever is put in a listed folder later is skipped too; that is the point, and the risk.
 //!
 //! What is not about files stays on: dangerous command lines and the ransomware decoys elsewhere.
+//!
+//! The same file format, protection and checks hold a second list, the owner's trusted work
+//! folders (`trusted_folders.json`): those are watched and reported as usual, but nothing in them
+//! is ever stopped, moved or deleted (see `AppConfig::in_work_folder`). A work folder must be a
+//! folder, and more places are too broad to trust than to skip (see `too_broad`).
 
 use crate::allowlist::{self, LoadError};
 use crate::check_file;
@@ -24,6 +29,54 @@ pub const FILE_NAME: &str = "never_scan.json";
 pub const EVENT: &str = "NEVER_SCAN";
 pub const MAX_ENTRIES: usize = 100;
 const MAX_PATH_CHARS: usize = 1024;
+pub const TRUSTED_FILE_NAME: &str = "trusted_folders.json";
+pub const TRUSTED_EVENT: &str = "WORK_FOLDER";
+
+/// The two lists of places kept in this format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Places {
+    /// Never opened, moved or deleted, and not reported either.
+    NeverScan,
+    /// The owner's own work: watched and reported, never acted on.
+    WorkFolders,
+}
+
+impl Places {
+    fn file(self, cfg: &AppConfig) -> &Path {
+        match self {
+            Self::NeverScan => cfg.skipped_file.as_path(),
+            Self::WorkFolders => cfg.trusted_file.as_path(),
+        }
+    }
+
+    fn live(self, cfg: &AppConfig) -> &LiveSkipped {
+        match self {
+            Self::NeverScan => cfg.skipped.as_ref(),
+            Self::WorkFolders => cfg.trusted.as_ref(),
+        }
+    }
+
+    fn loader(self) -> fn(&Path, bool) -> Result<Vec<SkippedPlace>, LoadError> {
+        match self {
+            Self::NeverScan => load,
+            Self::WorkFolders => load_work_folders,
+        }
+    }
+
+    fn event(self) -> &'static str {
+        match self {
+            Self::NeverScan => EVENT,
+            Self::WorkFolders => TRUSTED_EVENT,
+        }
+    }
+
+    fn changed(self) -> &'static str {
+        match self {
+            Self::NeverScan => "the never-scan list was changed",
+            Self::WorkFolders => "the list of trusted work folders was changed",
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SkippedPlace {
@@ -94,6 +147,93 @@ fn too_much(key: &str, windows: bool) -> Option<&'static str> {
         )
 }
 
+/// Places too broad to trust as a work folder, beyond what `too_much` refuses. With `true`, nothing
+/// inside the place can be trusted either; with `false`, a folder further in can (a project on the
+/// Desktop, say). Lower case, "*" is any one name.
+const WINDOWS_TOO_BROAD: &[(&[&str], bool)] = &[
+    (&["users", "*"], false),
+    (&["users", "*", "desktop"], false),
+    (&["users", "*", "documents"], false),
+    (&["users", "*", "onedrive"], false),
+    (&["users", "*", "onedrive", "desktop"], false),
+    (&["users", "*", "onedrive", "documents"], false),
+    (&["users", "*", "onedrive - *"], false),
+    (&["users", "*", "onedrive - *", "desktop"], false),
+    (&["users", "*", "onedrive - *", "documents"], false),
+    (&["users", "*", "downloads"], true),
+    (&["users", "*", "appdata"], true),
+    (&["users", "public"], true),
+    (&["programdata"], true),
+    (&["program files"], true),
+    (&["program files (x86)"], true),
+    (&["perflogs"], true),
+    (&["recovery"], true),
+    (&["system volume information"], true),
+];
+const MAC_TOO_BROAD: &[(&[&str], bool)] = &[
+    (&["users", "*"], false),
+    (&["users", "*", "desktop"], false),
+    (&["users", "*", "documents"], false),
+    (&["users", "*", "downloads"], true),
+    (&["users", "*", "library"], true),
+    (&["users", "*", "public"], true),
+    (&["users", "shared"], true),
+    (&["applications"], true),
+];
+
+const OTHER_DISK: &str = "A folder on a removable, network or other disk cannot be trusted.";
+
+/// One name in a place pattern: "*" is any name, and "onedrive - *" any name starting so.
+fn name_matches(want: &str, part: &str) -> bool {
+    match want.strip_suffix('*') {
+        Some(start) => part.starts_with(start),
+        None => want == part,
+    }
+}
+
+/// Why the place with this `platform::path_key` is too broad to be a work folder: a whole drive,
+/// a person's whole home, their Downloads (where most malware arrives) and anything in it, the
+/// Desktop or Documents themselves, app data, program folders, The Nex's own data and everything
+/// `too_much` refuses. One project folder inside any place that is allowed is fine, and unlike
+/// the never-scan list a folder directly under a drive (`D:\Projects`) is too.
+fn too_broad(key: &str, windows: bool) -> Option<&'static str> {
+    const BROAD: &str = "That is too much to trust. Choose the folder of one project, further in.";
+    let mut parts = key.split(if windows { '\\' } else { '/' });
+    let root = parts.next().unwrap_or_default();
+    let drive = root.len() == 2 && root.ends_with(':');
+    if (windows && !drive) || (!windows && !root.is_empty()) {
+        return Some("Only a full path on this computer can be trusted.");
+    }
+    let parts: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return Some(BROAD);
+    }
+    // Another disk on a Mac: whatever disk is attached later under that name would be trusted.
+    if !windows && parts.first() == Some(&"volumes") {
+        return Some(OTHER_DISK);
+    }
+    let matches = |place: &[&str]| {
+        place
+            .iter()
+            .zip(&parts)
+            .all(|(want, part)| name_matches(want, part))
+    };
+    let (system, broad) = if windows {
+        (WINDOWS_PLACES, WINDOWS_TOO_BROAD)
+    } else {
+        (MAC_PLACES, MAC_TOO_BROAD)
+    };
+    if system.iter().any(|place| matches(place)) {
+        return Some(
+            "The Nex has to act there: it is part of the system, or holds programs that start by themselves or temporary files.",
+        );
+    }
+    broad
+        .iter()
+        .any(|(place, inside)| matches(place) && (*inside || parts.len() <= place.len()))
+        .then_some(BROAD)
+}
+
 /// Windows answers `\\?\C:\x`; people and the event log know it as `C:\x`.
 fn plain(path: PathBuf) -> PathBuf {
     match path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
@@ -105,6 +245,11 @@ fn plain(path: PathBuf) -> PathBuf {
 /// The entry for an existing folder or file, spelled the way the disk spells it (links followed),
 /// or a plain-language reason why it cannot be listed.
 pub fn resolve(path: &Path) -> Result<SkippedPlace, String> {
+    resolve_for(Places::NeverScan, path)
+}
+
+/// `resolve` with the rules of either list.
+pub fn resolve_for(kind: Places, path: &Path) -> Result<SkippedPlace, String> {
     if !path.is_absolute() {
         return Err("Give the full path of a folder or file.".to_string());
     }
@@ -121,7 +266,13 @@ pub fn resolve(path: &Path) -> Result<SkippedPlace, String> {
     let text = real
         .to_str()
         .ok_or("Its name cannot be written as text, so it cannot be listed.")?;
-    check_text(text)?;
+    check_entry(kind, text, meta.is_dir())?;
+    // A drive letter that a USB stick, a disk image or a network drive may take next is not a
+    // place. Only when a folder is added: a disk that is out for a while must not void the list.
+    #[cfg(windows)]
+    if kind == Places::WorkFolders && crate::platform::on_removable_or_network_drive(&real) {
+        return Err(OTHER_DISK.to_string());
+    }
     Ok(SkippedPlace {
         path: text.to_string(),
         folder: meta.is_dir(),
@@ -131,6 +282,32 @@ pub fn resolve(path: &Path) -> Result<SkippedPlace, String> {
 
 /// What every entry must be, however it got into the file.
 fn check_text(text: &str) -> Result<(), String> {
+    check_spelling(text)?;
+    match too_much(&platform::path_key(Path::new(text)), cfg!(windows)) {
+        Some(why) => Err(why.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// What an entry of `kind` must be: a work folder is a folder, and not too broad.
+fn check_entry(kind: Places, text: &str, folder: bool) -> Result<(), String> {
+    match kind {
+        Places::NeverScan => check_text(text),
+        Places::WorkFolders => {
+            if !folder {
+                return Err("Only a folder can be a work folder.".to_string());
+            }
+            check_spelling(text)?;
+            match too_broad(&platform::path_key(Path::new(text)), cfg!(windows)) {
+                Some(why) => Err(why.to_string()),
+                None => Ok(()),
+            }
+        }
+    }
+}
+
+/// Plain, visible, not too long: it is shown in the administrator prompt.
+fn check_spelling(text: &str) -> Result<(), String> {
     if text.chars().count() > MAX_PATH_CHARS {
         return Err("That path is too long to be listed.".to_string());
     }
@@ -144,15 +321,21 @@ fn check_text(text: &str) -> Result<(), String> {
     if platform::odd_spelling(text, cfg!(windows)) {
         return Err("That is not the plain full path of a folder or file.".to_string());
     }
-    match too_much(&platform::path_key(Path::new(text)), cfg!(windows)) {
-        Some(why) => Err(why.to_string()),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
-/// Loads the list. A missing file is an empty list; a damaged or untrusted one is an error and is
-/// never partly used.
+/// Loads the never-scan list. A missing file is an empty list; a damaged or untrusted one is an
+/// error and is never partly used.
 pub fn load(path: &Path, privileged: bool) -> Result<Vec<SkippedPlace>, LoadError> {
+    load_list(Places::NeverScan, path, privileged)
+}
+
+/// Loads the list of trusted work folders, with the same rules as `load`.
+pub fn load_work_folders(path: &Path, privileged: bool) -> Result<Vec<SkippedPlace>, LoadError> {
+    load_list(Places::WorkFolders, path, privileged)
+}
+
+fn load_list(kind: Places, path: &Path, privileged: bool) -> Result<Vec<SkippedPlace>, LoadError> {
     let Some(bytes) = allowlist::read_protected(path, privileged)? else {
         return Ok(Vec::new());
     };
@@ -164,7 +347,7 @@ pub fn load(path: &Path, privileged: bool) -> Result<Vec<SkippedPlace>, LoadErro
         return Err(damaged("the list is over its limit".to_string()));
     }
     for place in &places {
-        check_text(&place.path).map_err(damaged)?;
+        check_entry(kind, &place.path, place.folder).map_err(damaged)?;
         if !seen.insert(platform::path_key(Path::new(&place.path))) {
             return Err(damaged("a place is listed twice".to_string()));
         }
@@ -202,13 +385,25 @@ const MAC_DATA_VOLUME: &str = "/system/volumes/data";
 #[derive(Debug)]
 pub struct LiveSkipped {
     path: PathBuf,
+    kind: Places,
     state: Mutex<Loaded>,
 }
 
 impl LiveSkipped {
+    /// The never-scan list kept in `path`.
     pub fn new(path: PathBuf) -> Self {
+        Self::of(Places::NeverScan, path)
+    }
+
+    /// The trusted work folders kept in `path`.
+    pub fn for_work_folders(path: PathBuf) -> Self {
+        Self::of(Places::WorkFolders, path)
+    }
+
+    fn of(kind: Places, path: PathBuf) -> Self {
         let live = Self {
             path,
+            kind,
             state: Mutex::default(),
         };
         live.refresh();
@@ -217,7 +412,8 @@ impl LiveSkipped {
 
     /// One stat; reads the file only when it changed.
     pub fn refresh(&self) {
-        self.refresh_with(|path| load(path, config::running_privileged()));
+        let kind = self.kind;
+        self.refresh_with(|path| load_list(kind, path, config::running_privileged()));
     }
 
     fn refresh_with(&self, load: impl FnOnce(&Path) -> Result<Vec<SkippedPlace>, LoadError>) {
@@ -279,6 +475,13 @@ impl LiveSkipped {
             && fs::canonicalize(path).is_ok_and(|real| lock_or_recover(&self.state).covers(&real))
     }
 
+    /// `covers` for the place `path` really leads to: a link inside a listed folder that points
+    /// somewhere else is not covered, and neither is a path that cannot be resolved (a file that
+    /// is gone), so protection acts as usual whenever this cannot be sure.
+    pub fn covers_real(&self, path: &Path) -> bool {
+        fs::canonicalize(path).is_ok_and(|real| self.covers(&plain(real)))
+    }
+
     /// Why the file is being ignored, if it is.
     pub fn error(&self) -> Option<String> {
         lock_or_recover(&self.state).error.clone()
@@ -295,7 +498,12 @@ impl LiveSkipped {
 /// saw the prompt is refused. Fails with `PermissionDenied` for anyone who cannot write the data
 /// folder.
 pub fn add(cfg: &AppConfig, path: &Path, folder: bool) -> io::Result<bool> {
-    let place = resolve(path).map_err(allowlist::invalid)?;
+    add_to(Places::NeverScan, cfg, path, folder)
+}
+
+/// `add` for either list.
+pub fn add_to(kind: Places, cfg: &AppConfig, path: &Path, folder: bool) -> io::Result<bool> {
+    let place = resolve_for(kind, path).map_err(allowlist::invalid)?;
     if place.folder != folder {
         return Err(allowlist::invalid(if folder {
             "that is a file, not a folder"
@@ -310,8 +518,9 @@ pub fn add(cfg: &AppConfig, path: &Path, folder: bool) -> io::Result<bool> {
             place.path
         )));
     }
-    let _lock = allowlist::lock(&cfg.skipped_file, allowlist::LOCK_WAIT)?;
-    let mut places = allowlist::load_for_update(&cfg.skipped_file, load)?;
+    let file = kind.file(cfg);
+    let _lock = allowlist::lock(file, allowlist::LOCK_WAIT)?;
+    let mut places = allowlist::load_for_update(file, kind.loader())?;
     if places
         .iter()
         .any(|p| platform::path_key(Path::new(&p.path)) == key)
@@ -325,47 +534,47 @@ pub fn add(cfg: &AppConfig, path: &Path, folder: bool) -> io::Result<bool> {
     }
     let shown = place.path.clone();
     places.push(place);
-    save(cfg, &places)?;
-    audit(cfg, "ADDED", &shown);
+    save(kind, cfg, &places)?;
+    audit(kind, cfg, "ADDED", &shown);
     Ok(true)
 }
 
 /// Takes one place off the list, whether or not it still exists; false when it was not listed (a
 /// damaged list lists nothing).
 pub fn remove(cfg: &AppConfig, path: &Path) -> io::Result<bool> {
+    remove_from(Places::NeverScan, cfg, path)
+}
+
+/// `remove` for either list.
+pub fn remove_from(kind: Places, cfg: &AppConfig, path: &Path) -> io::Result<bool> {
     let key = platform::path_key(path);
-    let _lock = allowlist::lock(&cfg.skipped_file, allowlist::LOCK_WAIT)?;
-    let mut places = match load(&cfg.skipped_file, config::running_privileged()) {
+    let file = kind.file(cfg);
+    let _lock = allowlist::lock(file, allowlist::LOCK_WAIT)?;
+    let mut places = match load_list(kind, file, config::running_privileged()) {
         Err(LoadError::Damaged(_)) => return Ok(false),
-        _ => allowlist::load_for_update(&cfg.skipped_file, load)?,
+        _ => allowlist::load_for_update(file, kind.loader())?,
     };
     let before = places.len();
     places.retain(|p| platform::path_key(Path::new(&p.path)) != key);
     if places.len() == before {
         return Ok(false);
     }
-    save(cfg, &places)?;
-    audit(cfg, "REMOVED", &path.display().to_string());
+    save(kind, cfg, &places)?;
+    audit(kind, cfg, "REMOVED", &path.display().to_string());
     Ok(true)
 }
 
-fn save(cfg: &AppConfig, places: &[SkippedPlace]) -> io::Result<()> {
+fn save(kind: Places, cfg: &AppConfig, places: &[SkippedPlace]) -> io::Result<()> {
     let body = serde_json::to_vec_pretty(places).map_err(io::Error::other)?;
-    config::write_atomic(&cfg.skipped_file, &body)?;
-    cfg.skipped.refresh();
+    config::write_atomic(kind.file(cfg), &body)?;
+    kind.live(cfg).refresh();
     Ok(())
 }
 
-fn audit(cfg: &AppConfig, action: &str, path: &str) {
+fn audit(kind: Places, cfg: &AppConfig, action: &str, path: &str) {
     quarantine::record_event(
         cfg,
-        ThreatEvent::new(
-            EVENT,
-            Severity::Low,
-            path,
-            action,
-            "the never-scan list was changed",
-        ),
+        ThreatEvent::new(kind.event(), Severity::Low, path, action, kind.changed()),
     );
 }
 
@@ -388,6 +597,99 @@ pub(crate) mod tests {
         let cfg = AppConfig::for_base_dir(&dir.join("TheNex"));
         cfg.ensure_dirs().unwrap();
         (dir, cfg)
+    }
+
+    #[test]
+    fn a_work_folder_must_be_one_project_not_a_broad_place() {
+        for broad in [
+            r"c:",
+            r"c:\users",
+            r"c:\users\ann",
+            r"c:\users\ann\desktop",
+            r"c:\users\ann\onedrive\documents",
+            r"c:\users\ann\onedrive - contoso",
+            r"c:\users\ann\onedrive - contoso\desktop",
+            r"c:\users\ann\downloads\proj",
+            r"c:\users\ann\appdata\roaming\x",
+            r"c:\programdata\thenex",
+            r"c:\program files\app",
+            r"c:\windows\x",
+            r"\\server\share\proj",
+        ] {
+            assert!(too_broad(broad, true).is_some(), "{broad}");
+        }
+        for fine in [
+            r"c:\users\ann\desktop\jarvis",
+            r"c:\users\ann\documents\code\app",
+            r"c:\users\ann\onedrive - contoso\documents\app",
+            r"c:\users\ann\onedrivesync",
+            r"d:\projects",
+            r"c:\dev\jarvis",
+        ] {
+            assert_eq!(too_broad(fine, true), None, "{fine}");
+        }
+        for broad in [
+            "/",
+            "/users/ann",
+            "/users/ann/desktop",
+            "/users/ann/downloads/x",
+            "/users/ann/library/x",
+            "/users/ann/public/drop box",
+            "/volumes/usb",
+            "/volumes/usb/projects",
+            "/applications/x.app",
+            "/tmp/x",
+            "/library/x",
+        ] {
+            assert!(too_broad(broad, false).is_some(), "{broad}");
+        }
+        for fine in ["/users/ann/desktop/jarvis", "/users/ann/code/app"] {
+            assert_eq!(too_broad(fine, false), None, "{fine}");
+        }
+    }
+
+    #[test]
+    fn a_work_folder_is_reported_on_but_never_acted_on() {
+        let (dir, cfg) = setup("work");
+        let project = dir.join("Jarvis");
+        let script = project.join("src").join("main.py");
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::write(&script, b"print('hi')").unwrap();
+        assert!(!cfg.in_work_folder(&script));
+        let file = add_to(Places::WorkFolders, &cfg, &script, false);
+        assert!(file.is_err(), "only a folder can be a work folder");
+        assert!(add_to(Places::WorkFolders, &cfg, &project, true).unwrap());
+        assert!(!add_to(Places::WorkFolders, &cfg, &project, true).unwrap());
+        assert!(cfg.in_work_folder(&script));
+        // Trusting is not skipping: it is still checked. A path that cannot be resolved is not
+        // trusted.
+        assert!(!cfg.is_skipped(&script));
+        assert!(!cfg.in_work_folder(&project.join("gone.py")));
+        assert!(!cfg.in_work_folder(&dir.join("beside.py")));
+        let refused = quarantine::quarantine_file(&script, &cfg, "TEST", "a test");
+        let why = refused.unwrap_err().to_string();
+        assert!(why.contains("trusted work folder"));
+        assert!(script.is_file(), "never moved");
+        let listed = load_work_folders(&cfg.trusted_file, false).unwrap();
+        assert_eq!(listed.len(), 1);
+        // A separate list from the never-scan one.
+        assert!(load(&cfg.skipped_file, false).unwrap().is_empty());
+        assert!(remove_from(Places::WorkFolders, &cfg, &project).unwrap());
+        assert!(!cfg.in_work_folder(&script));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_a_work_folder_is_not_trusted() {
+        let (dir, cfg) = setup("worklink");
+        let project = dir.join("Proj");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(dir.join("outside.bin"), b"x").unwrap();
+        let link = project.join("link.bin");
+        std::os::unix::fs::symlink(dir.join("outside.bin"), &link).unwrap();
+        assert!(add_to(Places::WorkFolders, &cfg, &project, true).unwrap());
+        assert!(!cfg.in_work_folder(&link));
+        assert!(cfg.in_work_folder(&project));
     }
 
     #[test]

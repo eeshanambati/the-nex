@@ -62,6 +62,7 @@ jobs:
           python scripts/fetch_hash_list.py --self-test
           python scripts/ember_eval.py --self-test
           python scripts/ci_run.py --self-test
+          python scripts/standin_project.py --self-test
 
       # On-device hand/face models for AegisMesh's emergency signs: pinned, SHA-256 verified,
       # embedded into the apps at build time.
@@ -159,6 +160,8 @@ jobs:
         timeout-minutes: 10
         run: |
           $dir = Join-Path $env:ProgramData 'TheNex'
+          # A first install: the live checks above left settings in the data folder.
+          Remove-Item (Join-Path $dir 'settings.json') -Force -ErrorAction SilentlyContinue
           $setup = Start-Process -FilePath target\TheNexSetup.exe -ArgumentList '/S' -Wait -PassThru
           if ($setup.ExitCode -ne 0) {
             Get-ChildItem $dir -ErrorAction SilentlyContinue | Format-Table Name, Length
@@ -170,6 +173,9 @@ jobs:
           }
           if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\The Nex\The Nex.lnk")) { throw 'Start menu shortcut missing' }
           if (-not (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TheNex' -ErrorAction SilentlyContinue)) { throw 'not listed in Apps & Features' }
+          $settings = Get-Content (Join-Path $dir 'settings.json') -Raw | ConvertFrom-Json
+          if (-not $settings.dry_run) { throw 'a first install must start in Look-only mode (dry run)' }
+          'first install starts in Look-only mode'
           $service = Get-Service -Name TheNex
           $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
           $status = Join-Path $dir 'logs\status.json'
@@ -276,6 +282,7 @@ jobs:
           python scripts/fetch_hash_list.py --self-test
           python scripts/ember_eval.py --self-test
           python scripts/ci_run.py --self-test
+          python scripts/standin_project.py --self-test
 
       - name: Fetch the vision runtime and test the sign recogniser
         run: |
@@ -370,6 +377,7 @@ jobs:
           test -x /Applications/TheNex.app/Contents/MacOS/the-nex-gui
           pkgutil --pkg-info com.thenex.pkg
           sudo test -f "$DATA/thenex_model.onnx"
+          sudo python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["dry_run"], "a first install must start in Look-only mode"' "$DATA/settings.json"
           sudo launchctl print system/com.thenex.edr | grep -E '^[[:space:]]*(state|pid|program) =' || true
           for _ in $(seq 1 45); do
             sudo test -f "$DATA/logs/status.json" && break

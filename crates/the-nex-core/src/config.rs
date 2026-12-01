@@ -67,6 +67,11 @@ Modes:
                             (needs administrator rights); --never-scan-file <FILE> for one file
   --scan-again <PATH>       take a folder or file off the never-scan list
   --list-never-scan         print the never-scan list as JSON
+  --trust-folder <FOLDER>   trust one project folder: what is in it or started from it is
+                            reported but never stopped, moved or deleted (needs administrator
+                            rights)
+  --untrust-folder <FOLDER> take a folder off the trusted work folders
+  --list-work-folders       print the trusted work folders as JSON
   --help                    show this help
 
 Options:
@@ -161,6 +166,10 @@ pub enum Mode {
     NeverScan(PathBuf, bool),
     ScanAgain(PathBuf),
     ListNeverScan,
+    /// A project folder to trust (see `skiplist::Places::WorkFolders`).
+    TrustFolder(PathBuf),
+    UntrustFolder(PathBuf),
+    ListWorkFolders,
     Help,
 }
 
@@ -269,6 +278,12 @@ where
             )),
             "--scan-again" => Some(Mode::ScanAgain(take_path(&mut iter, "--scan-again")?)),
             "--list-never-scan" => Some(Mode::ListNeverScan),
+            "--trust-folder" => Some(Mode::TrustFolder(take_path(&mut iter, "--trust-folder")?)),
+            "--untrust-folder" => {
+                let folder = take_path(&mut iter, "--untrust-folder")?;
+                Some(Mode::UntrustFolder(folder))
+            }
+            "--list-work-folders" => Some(Mode::ListWorkFolders),
             "--allow-name" => {
                 let name = take_value(&mut iter, "--allow-name")?;
                 allowlist::check_name(&name)?;
@@ -584,9 +599,18 @@ impl LiveToggles {
     }
 
     pub fn load(path: &Path) -> Self {
-        let live = Self::new(RuntimeToggles::load(path).unwrap_or_default());
-        live.loaded_mtime
-            .store(modified_nanos(path), Ordering::SeqCst);
+        // A settings file that is there but cannot be read or understood says nothing about what
+        // its owner chose: nothing is acted on (look-only) until it can be read again.
+        let loaded = RuntimeToggles::load(path);
+        // Not remembered as read when it could not be, so it is tried again every second.
+        let read = loaded.is_ok();
+        let mtime = if read { modified_nanos(path) } else { 0 };
+        let toggles = loaded.unwrap_or_else(|_| RuntimeToggles {
+            dry_run: true,
+            ..RuntimeToggles::default()
+        });
+        let live = Self::new(toggles);
+        live.loaded_mtime.store(mtime, Ordering::SeqCst);
         live
     }
 
@@ -626,13 +650,34 @@ impl LiveToggles {
         if mtime == self.loaded_mtime.swap(mtime, Ordering::SeqCst) {
             return None;
         }
-        let toggles = RuntimeToggles::load(path).ok()?;
+        let Ok(toggles) = RuntimeToggles::load(path) else {
+            // Tried again next time: a file that cannot be read now may be readable then.
+            self.loaded_mtime.store(0, Ordering::SeqCst);
+            return None;
+        };
         if toggles == self.snapshot() {
             return None;
         }
         self.apply(toggles);
         Some(toggles)
     }
+}
+
+/// Nothing destructive by default: with no settings yet (a first install, or old ones set aside),
+/// protection starts in look-only mode. `--install` calls this before the service starts, so the
+/// installers and the app's Install button all get it; settings that are there are never changed.
+pub fn look_only_if_new(cfg: &AppConfig) -> Option<String> {
+    if cfg.settings_file.exists() {
+        return None;
+    }
+    let toggles = RuntimeToggles {
+        dry_run: true,
+        ..RuntimeToggles::default()
+    };
+    Some(match toggles.save(&cfg.settings_file) {
+        Ok(()) => "no settings yet: starting in look-only mode (dry run)".to_string(),
+        Err(e) => format!("could not switch on look-only mode: {e}"),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -669,6 +714,9 @@ pub struct AppConfig {
     /// Folders and files that are never opened, moved or deleted (see `skiplist`).
     pub skipped_file: PathBuf,
     pub skipped: Arc<LiveSkipped>,
+    /// The owner's work folders: watched and reported, never acted on (see `skiplist::Places`).
+    pub trusted_file: PathBuf,
+    pub trusted: Arc<LiveSkipped>,
     pub status_file: PathBuf,
     pub model_path: PathBuf,
     /// Forced dry run from the command line (settings.json can also enable it).
@@ -697,6 +745,7 @@ impl AppConfig {
         let settings_file = base_dir.join(SETTINGS_FILE_NAME);
         let allowed_file = base_dir.join(allowlist::FILE_NAME);
         let skipped_file = base_dir.join(skiplist::FILE_NAME);
+        let trusted_file = base_dir.join(skiplist::TRUSTED_FILE_NAME);
         Self {
             base_dir: base_dir.to_path_buf(),
             quarantine_dir: base_dir.join(QUARANTINE_DIR_NAME),
@@ -709,6 +758,8 @@ impl AppConfig {
             allowed_file,
             skipped: Arc::new(LiveSkipped::new(skipped_file.clone())),
             skipped_file,
+            trusted: Arc::new(LiveSkipped::for_work_folders(trusted_file.clone())),
+            trusted_file,
             model_path: resolve_model_path(base_dir),
             dry_run: false,
             watch_dir: None,
@@ -813,6 +864,13 @@ impl AppConfig {
     /// True when the owner said never to scan this path (see `skiplist`).
     pub fn is_skipped(&self, path: &Path) -> bool {
         self.skipped.covers(path)
+    }
+
+    /// True when `path` really is inside one of the owner's trusted work folders (links followed;
+    /// false when it cannot be resolved). Nothing there is stopped, moved or deleted.
+    pub fn in_work_folder(&self, path: &Path) -> bool {
+        self.trusted.refresh();
+        self.trusted.covers_real(path)
     }
 
     /// True when files should be looked up in the known-malware list.
@@ -1084,6 +1142,18 @@ mod tests {
         assert_eq!(
             parse(&["--list-never-scan"]).unwrap().mode,
             Mode::ListNeverScan
+        );
+        assert_eq!(
+            parse(&["--trust-folder", "/Users/me/x"]).unwrap().mode,
+            Mode::TrustFolder("/Users/me/x".into())
+        );
+        assert_eq!(
+            parse(&["--untrust-folder", "/Users/me/x"]).unwrap().mode,
+            Mode::UntrustFolder("/Users/me/x".into())
+        );
+        assert_eq!(
+            parse(&["--list-work-folders"]).unwrap().mode,
+            Mode::ListWorkFolders
         );
         assert_eq!(
             parse(&["--allow-event", "20260101-1-0001"]).unwrap().mode,
@@ -1366,6 +1436,23 @@ mod tests {
 
         fs::write(&path, b"{ not json").unwrap();
         assert!(RuntimeToggles::load(&path).is_err());
+        // A settings file that cannot be read means look-only.
+        assert!(LiveToggles::load(&path).snapshot().dry_run);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_first_install_starts_in_look_only_mode() {
+        let dir = std::env::temp_dir().join(format!("thenex-first-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cfg = AppConfig::for_base_dir(&dir);
+        cfg.ensure_dirs().unwrap();
+        assert!(look_only_if_new(&cfg).is_some());
+        assert!(RuntimeToggles::load(&cfg.settings_file).unwrap().dry_run);
+        // Settings that are there are never changed.
+        RuntimeToggles::default().save(&cfg.settings_file).unwrap();
+        assert!(look_only_if_new(&cfg).is_none());
+        assert!(!RuntimeToggles::load(&cfg.settings_file).unwrap().dry_run);
         let _ = fs::remove_dir_all(&dir);
     }
 

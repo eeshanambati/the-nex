@@ -137,7 +137,10 @@ fn prompt_text(args: &[&str], subject: &str) -> String {
     let action = match args.first().copied() {
         Some("--install") => "install its background protection service".to_string(),
         Some("--uninstall") => "REMOVE its background protection service".to_string(),
-        Some("--set") => format!("change an engine setting ({})", args[1..].join(" ")),
+        Some("--set") => match args.get(1).and_then(|value| value.split_once('=')) {
+            Some((key, state)) => format!("set {} to {state}", setting_name(key)),
+            None => format!("change a setting ({})", args[1..].join(" ")),
+        },
         Some("--quick-scan") => "run a quick scan".to_string(),
         Some("--restore") => "restore a file from quarantine".to_string(),
         Some("--allow" | "--allow-event") => {
@@ -156,11 +159,30 @@ fn prompt_text(args: &[&str], subject: &str) -> String {
         }
         Some("--never-scan-file") => format!("never scan one file again. It is {subject}"),
         Some("--scan-again") => format!("start scanning one place again. It is {subject}"),
+        Some("--trust-folder") => {
+            format!("trust one work folder: report what is in it, never act on it. It is {subject}")
+        }
+        Some("--untrust-folder") => format!("stop trusting one work folder. It is {subject}"),
         Some("--delete") => "permanently delete a quarantined file".to_string(),
         Some("--rearm-canaries") => "re-create its ransomware decoy files".to_string(),
         _ => format!("run: the-nex {}", args.join(" ")),
     };
     format!("The Nex wants to {action}.")
+}
+
+/// The plain name of a `--set` setting, for the administrator prompt.
+#[cfg(any(target_os = "macos", test))]
+fn setting_name(key: &str) -> &str {
+    match key {
+        "known_bad" => "the Known threats check",
+        "zip_bomb" => "the Compressed file check",
+        "bin_ai" => "the New program check (AI)",
+        "process_guard" => "the Sneaky command guard",
+        "canary" => "the Ransomware tripwire",
+        "dry_run" => "Look-only mode (dry run)",
+        "scan_schedule" => "the scheduled scan",
+        other => other,
+    }
 }
 
 /// Runs `the-nex <args>` through the OS administrator prompt.
@@ -675,7 +697,7 @@ fn audit(cfg: &AppConfig, threat_type: &str, action: &str, meta: &QuarantineMeta
     );
 }
 
-const CAUGHT_AGAIN: &str = "It stays there unless it is on the known-malware list. A copy somewhere else can be caught again; to allow it anywhere, use Restore and always allow instead.";
+const CAUGHT_AGAIN: &str = "It stays there unless it is on the Known threats list. A copy somewhere else can be caught again; to allow it anywhere, use Restore and always allow instead.";
 
 #[tauri::command]
 async fn restore_quarantine(id: String) -> Result<String, String> {
@@ -874,7 +896,8 @@ fn typed_path(text: &str, home: Option<&Path>) -> PathBuf {
         .iter()
         .find_map(|q| text.strip_prefix(*q)?.strip_suffix(*q))
         .unwrap_or(text);
-    match (text.strip_prefix("~/"), home) {
+    let rest = text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\"));
+    match (rest, home) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(text),
     }
@@ -884,7 +907,7 @@ fn typed_path(text: &str, home: Option<&Path>) -> PathBuf {
 #[tauri::command]
 async fn find_never_scan(path: String) -> Result<SkippedPlace, String> {
     blocking(move || {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = std::env::var_os(HOME_VAR).map(PathBuf::from);
         skiplist::resolve(&typed_path(&path, home.as_deref()))
     })
     .await
@@ -931,20 +954,169 @@ fn change_never_scan(
     path: &str,
     direct: impl FnOnce(&AppConfig) -> io::Result<bool>,
 ) -> Result<(), String> {
+    change_places(mode, path, |s| s.can_never_scan, direct)
+}
+
+/// Changes one of the protected lists of places: directly when this app may write it, otherwise
+/// through the engine as an administrator, if the installed engine understands `mode`.
+fn change_places(
+    mode: &str,
+    path: &str,
+    can: fn(&EngineStatus) -> bool,
+    direct: impl FnOnce(&AppConfig) -> io::Result<bool>,
+) -> Result<(), String> {
     let cfg = config();
     match direct(&cfg) {
         Ok(_) => Ok(()),
         Err(e) if is_permission_error(&e) => {
             let installed = installed_engine().is_some();
-            let capable = fresh_status(&cfg).map(|s| s.can_never_scan);
+            let capable = fresh_status(&cfg).map(|s| can(&s));
             let problem = match mode {
-                "--scan-again" => disallow_problem_for(installed, capable),
+                "--scan-again" | "--untrust-folder" => disallow_problem_for(installed, capable),
                 _ => allow_problem_for(installed, capable),
             };
             unless_problem(problem, || elevated_about(&[mode, path], path))
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// The trusted work folders as the service sees them (see `list_never_scan`).
+#[tauri::command]
+fn list_work_folders() -> Result<Vec<SkippedPlace>, String> {
+    Ok(skiplist::load_work_folders(
+        &config().trusted_file,
+        config::running_privileged() || platform::service_installed(),
+    )?)
+}
+
+/// The folder a path leads to, for the person to confirm before it is trusted.
+#[tauri::command]
+async fn find_work_folder(path: String) -> Result<SkippedPlace, String> {
+    blocking(move || {
+        let home = std::env::var_os(HOME_VAR).map(PathBuf::from);
+        let place = typed_path(&path, home.as_deref());
+        skiplist::resolve_for(skiplist::Places::WorkFolders, &place)
+    })
+    .await
+}
+
+/// Trusting a folder takes an administrator, whose prompt names it. Never reachable from synced
+/// (remote) commands.
+#[tauri::command]
+async fn trust_work_folder(path: String) -> Result<String, String> {
+    blocking(move || {
+        let place = skiplist::resolve_for(skiplist::Places::WorkFolders, Path::new(&path))?;
+        // Only the very folder that was confirmed.
+        if place.path != path {
+            return Err("That folder changed since you chose it. Choose it again.".to_string());
+        }
+        // The running service must know the list, or the folder would look trusted and not be.
+        let status = fresh_status(&config());
+        if status.is_some_and(|s| !s.can_trust_folders) {
+            return Err(OLDER_SERVICE.to_string());
+        }
+        let work = skiplist::Places::WorkFolders;
+        let add = |cfg: &AppConfig| skiplist::add_to(work, cfg, Path::new(&path), true);
+        change_places("--trust-folder", &path, |s| s.can_trust_folders, add)?;
+        Ok("Trusted. The Nex reports what it finds there but never acts on it".to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn untrust_work_folder(path: String) -> Result<String, String> {
+    blocking(move || {
+        let work = skiplist::Places::WorkFolders;
+        let remove = |cfg: &AppConfig| skiplist::remove_from(work, cfg, Path::new(&path));
+        change_places("--untrust-folder", &path, |s| s.can_trust_folders, remove)?;
+        Ok("That folder is no longer trusted".to_string())
+    })
+    .await
+}
+
+/// What marks a folder as someone's project.
+const PROJECT_MARKERS: &[&str] = &[
+    ".git",
+    "pyproject.toml",
+    "requirements.txt",
+    "package.json",
+    "Cargo.toml",
+    "ProjectSettings",
+];
+const OLDER_SERVICE: &str =
+    "The running background service is older than this app. Reinstall it from Settings first.";
+
+#[cfg(windows)]
+const HOME_VAR: &str = "USERPROFILE";
+#[cfg(not(windows))]
+const HOME_VAR: &str = "HOME";
+
+/// Where projects usually are, from the home folder.
+const PROJECT_HOMES: &[&str] = &[
+    "",
+    "Desktop",
+    "Documents",
+    "source",
+    "source/repos",
+    "repos",
+    "Projects",
+    "dev",
+    "code",
+    "src",
+    "Documents/GitHub",
+    "OneDrive/Desktop",
+    "OneDrive/Documents",
+];
+
+fn looks_like_project(dir: &Path) -> bool {
+    if PROJECT_MARKERS.iter().any(|m| dir.join(m).exists()) {
+        return true;
+    }
+    let Ok(items) = fs::read_dir(dir) else {
+        return false;
+    };
+    let unreal = |path: PathBuf| path.extension().is_some_and(|x| x == "uproject");
+    items.flatten().take(300).any(|item| unreal(item.path()))
+}
+
+/// Project folders in the usual places, one level in, that could be trusted: offered to the
+/// owner, never trusted without them.
+fn suggest_projects(home: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for base in PROJECT_HOMES {
+        let Ok(items) = fs::read_dir(home.join(base)) else {
+            continue;
+        };
+        for item in items.flatten().take(500) {
+            let dir = item.path();
+            let hidden = item.file_name().to_string_lossy().starts_with('.');
+            if hidden || !item.file_type().is_ok_and(|t| t.is_dir()) || !looks_like_project(&dir) {
+                continue;
+            }
+            let Ok(place) = skiplist::resolve_for(skiplist::Places::WorkFolders, &dir) else {
+                continue;
+            };
+            if !found.contains(&place.path) {
+                found.push(place.path);
+            }
+            if found.len() >= 40 {
+                return found;
+            }
+        }
+    }
+    found
+}
+
+#[tauri::command]
+async fn suggest_work_folders() -> Result<Vec<String>, String> {
+    blocking(|| {
+        let Some(home) = std::env::var_os(HOME_VAR) else {
+            return Ok(Vec::new());
+        };
+        Ok(suggest_projects(Path::new(&home)))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -957,7 +1129,7 @@ async fn verify_canaries(remote: Option<bool>) -> Result<Vec<CanaryStatus>, Stri
         }
         if !cfg.engine_enabled(Engine::Canary) {
             return Err(
-                "Ransomware decoys is switched off. Turn it on in Protection first.".into(),
+                "The Ransomware tripwire is switched off. Turn it on in Protection first.".into(),
             );
         }
         let mut report = canary::rearm_canaries(&dirs);
@@ -1109,6 +1281,11 @@ fn main() {
             find_never_scan,
             add_never_scan,
             remove_never_scan,
+            list_work_folders,
+            find_work_folder,
+            trust_work_folder,
+            untrust_work_folder,
+            suggest_work_folders,
             filecheck::drop_is_never_scan,
             verify_canaries,
             install_service,
@@ -1242,6 +1419,12 @@ mod tests {
             prompt_text(&["--quick-scan"], ""),
             "The Nex wants to run a quick scan."
         );
+        assert_eq!(
+            prompt_text(&["--set", "process_guard=off"], ""),
+            "The Nex wants to set the Sneaky command guard to off."
+        );
+        let trust = prompt_text(&["--trust-folder", "/Users/me/code"], "/Users/me/code");
+        assert!(trust.contains("never act on it") && trust.ends_with("/Users/me/code."));
         // The long name is cut, and the real hash stays in front of it.
         let long = allowlist::describe(&"n".repeat(500), &"ab".repeat(32));
         assert!(long.len() < 120 && long.starts_with("SHA-256 abababababababab,"));

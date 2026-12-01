@@ -274,14 +274,14 @@ fn exact_vendor_label(name: &str) -> bool {
 }
 
 /// The lower-case file name of a program, without ".exe".
-fn program_stem(program: &str) -> String {
+pub(crate) fn program_stem(program: &str) -> String {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
     let lower = name.to_lowercase();
     lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
 }
 
 /// A program name without its version: "python3.12" and "bash-5.2" are still Python and bash.
-fn base_name(stem: &str) -> &str {
+pub(crate) fn base_name(stem: &str) -> &str {
     stem.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-'))
 }
 
@@ -462,7 +462,13 @@ pub fn script_of<'a>(stem: &str, args: &'a [String]) -> Option<&'a str> {
                 "-nologo",
                 "-nol",
             ],
-            &[("-executionpolicy", &[]), ("-ep", &[]), ("-ex", &[])],
+            &[
+                ("-executionpolicy", &[]),
+                ("-ep", &[]),
+                ("-ex", &[]),
+                ("-windowstyle", &[]),
+                ("-w", &[]),
+            ],
             &["-noprofile", "-nop"],
             &["-file", "-f"],
         ),

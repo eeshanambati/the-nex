@@ -1026,6 +1026,14 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
         });
     }
 
+    // sprint F10: USB drive check
+    {
+        let (cfg, scanner) = (Arc::clone(&cfg), Arc::clone(&scanner));
+        let (telemetry, shutdown) = (Arc::clone(&telemetry), Arc::clone(&shutdown));
+        spawn_worker(&mut workers, "nex-removable", move || {
+            crate::removable::run(cfg, scanner, telemetry, shutdown)
+        });
+    }
     let mut watcher = build_watcher(scan_tx.clone(), canary_tx.clone());
     let mut watched: HashMap<String, PathBuf> = HashMap::new();
     if let Some(w) = watcher.as_mut() {

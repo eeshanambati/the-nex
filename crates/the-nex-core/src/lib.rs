@@ -12,6 +12,8 @@ pub mod notifier;
 pub mod platform;
 pub mod process_guard;
 pub mod quarantine;
+// sprint F10: USB drive check
+pub mod removable;
 pub mod scan_jobs;
 pub mod schedule;
 pub mod skiplist;

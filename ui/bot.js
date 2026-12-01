@@ -48,6 +48,8 @@
     MALWARE_AI_PROCESS: "The on-device AI model scored the image of a running program as malicious.",
     RANSOMWARE_CANARY: "A decoy file that nothing should touch was changed: the typical first sign of ransomware encrypting files.",
     RANSOMWARE_SUSPECT: "A program changed many files in a way that looks like ransomware.",
+    // sprint F10: USB drive check
+    USB_DRIVE_CHECK: "A USB drive or memory card was plugged in and The Nex took a quick, report-only look at it (the top of the drive and one folder down). Nothing on the drive was changed.",
     QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
     QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
   };

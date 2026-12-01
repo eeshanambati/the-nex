@@ -6,12 +6,12 @@
 //!
 //! What it finds there is **reported only**: it uses the same read-only check as "Check a file"
 //! and never stops, moves or deletes anything. It skips the never-scan list, The Nex's own
-//! folders, online-only cloud files and decoy files, and it lets only a few changes a moment
-//! through from one folder (fewer still from a trusted work folder), so a build tool writing
-//! thousands of files does not turn into thousands of checks.
+//! folders and online-only cloud files, and leaves files live watching already covers (where the
+//! decoys sit) to it. It lets only a few changes a moment through from one folder, and only a
+//! few from all trusted work folders together, so a build tool writing thousands of files does
+//! not turn into thousands of checks.
 
 use crate::bin_ai::BinaryAiScanner;
-use crate::canary;
 use crate::check_file::{self, Verdict};
 use crate::config::{AppConfig, Engine};
 use crate::logger::{self, lock_or_recover};
@@ -54,7 +54,8 @@ pub const HOME_FOLDERS: &[&[&str]] = &[
 pub const BURST_WINDOW: Duration = Duration::from_secs(10);
 /// Changes let through per folder per window.
 pub const PER_FOLDER: u32 = 200;
-/// Changes let through per folder per window inside a trusted work folder (build output).
+/// Changes let through inside trusted work folders (build output): per window across all
+/// trusted work folders together.
 pub const PER_WORK_FOLDER: u32 = 20;
 /// Changes let through per window across every whole-computer folder together.
 pub const TOTAL: u32 = 2_000;
@@ -145,8 +146,9 @@ pub fn plan(
     )
 }
 
-/// Counts changes per folder and lets only so many through per window, so that a burst (a
-/// build, an unpacked archive, a photo import) costs a bounded amount of work.
+/// Counts changes per folder (and all trusted work folders as one) and lets only so many through
+/// per window, so that a burst (a build, an unpacked archive, a photo import) costs a bounded
+/// amount of work.
 #[derive(Debug)]
 pub struct BurstLimiter {
     window: Duration,
@@ -155,6 +157,7 @@ pub struct BurstLimiter {
     total: u32,
     started: Option<Instant>,
     used: u32,
+    work_used: u32,
     folders: HashMap<String, u32>,
     dropped: u64,
 }
@@ -174,13 +177,15 @@ impl BurstLimiter {
             total,
             started: None,
             used: 0,
+            work_used: 0,
             folders: HashMap::new(),
             dropped: 0,
         }
     }
 
     /// True when this change may be looked at. `in_work_folder`: it is inside one of the owner's
-    /// trusted work folders, where the much smaller budget applies.
+    /// trusted work folders, where one much smaller budget is shared by all of them (a build
+    /// writing into hundreds of subfolders is still only sampled).
     pub fn admit(&mut self, path: &Path, in_work_folder: bool, now: Instant) -> bool {
         if self
             .started
@@ -188,16 +193,21 @@ impl BurstLimiter {
         {
             self.started = Some(now);
             self.used = 0;
+            self.work_used = 0;
             self.folders.clear();
         }
+        if in_work_folder {
+            if self.work_used >= self.per_work_folder || self.used >= self.total {
+                self.dropped += 1;
+                return false;
+            }
+            self.work_used += 1;
+            self.used += 1;
+            return true;
+        }
         let key = path.parent().map(platform::path_key).unwrap_or_default();
-        let cap = if in_work_folder {
-            self.per_work_folder
-        } else {
-            self.per_folder
-        };
         let count = self.folders.get(&key).copied().unwrap_or(0);
-        if count >= cap || self.used >= self.total {
+        if count >= self.per_folder || self.used >= self.total {
             self.dropped += 1;
             return false;
         }
@@ -309,7 +319,7 @@ impl WideWatch {
         let dropped = self.dropped.load(Ordering::Relaxed);
         if dropped > self.logged_dropped {
             logger::info(format!(
-                "whole-computer watch: {} quick changes in busy folders were left to the next scan",
+                "whole-computer watch: {} quick changes in busy folders were not checked (a Full Scan covers them)",
                 dropped - self.logged_dropped
             ));
             self.logged_dropped = dropped;
@@ -353,7 +363,7 @@ impl WideWatch {
             let now = Instant::now();
             let main = lock_or_recover(&main).clone();
             for path in event.paths {
-                if canary::is_canary_path(&path) || left_to_main(&main, &path) {
+                if left_to_main(&main, &path) {
                     continue;
                 }
                 let in_work = handler_cfg.trusted.covers(&path);
@@ -393,7 +403,9 @@ fn worker(cfg: Arc<AppConfig>, scanner: Arc<BinaryAiScanner>, rx: Receiver<PathB
             Err(RecvTimeoutError::Disconnected) => break,
         }
         if pending.len() > MAX_PENDING {
-            logger::warn("whole-computer watch: too many changes at once; left to the next scan");
+            logger::warn(
+                "whole-computer watch: too many changes at once; they were not checked (a Full Scan covers them)",
+            );
             pending.clear();
         }
         let ready: Vec<PathBuf> = pending
@@ -468,6 +480,7 @@ fn look_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::canary;
 
     fn temp_tree(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -599,6 +612,22 @@ mod tests {
     }
 
     #[test]
+    fn a_build_spread_over_many_subfolders_is_still_sampled() {
+        let mut limiter = BurstLimiter::default();
+        let now = Instant::now();
+        let admitted = (0..5_000)
+            .filter(|i| {
+                let path = PathBuf::from(format!("/work/app/node_modules/p{}/f{i}.js", i % 500));
+                limiter.admit(&path, true, now)
+            })
+            .count();
+        assert_eq!(admitted, PER_WORK_FOLDER as usize);
+        assert_eq!(limiter.dropped(), 5_000 - PER_WORK_FOLDER as u64);
+        // The shared work budget keeps no per-folder entries.
+        assert!(limiter.folders.is_empty());
+    }
+
+    #[test]
     fn many_busy_folders_together_stay_under_the_total() {
         let mut limiter = BurstLimiter::default();
         let now = Instant::now();
@@ -664,9 +693,15 @@ mod tests {
             Path::new("/Users/kim/Pictures/report.docx")
         ));
         assert!(!left_to_main(&[], Path::new("/x/y")));
-        assert!(canary::is_canary_path(Path::new(
-            "/Users/kim/Documents/.thenex_canary_01.docx"
-        )));
+        // A real decoy sits in a folder live watching covers, so it is left to it...
+        let decoy = Path::new("/Users/kim/Documents/.thenex_canary_01.docx");
+        assert!(canary::is_canary_path(decoy));
+        assert!(left_to_main(&main, decoy));
+        // ...but a file that only borrows the decoy name elsewhere is not trusted by its name.
+        assert!(!left_to_main(
+            &main,
+            Path::new("/Users/kim/Pictures/sub/.thenex_canary_x.exe")
+        ));
     }
 
     fn wide_events(cfg: &AppConfig) -> Vec<ThreatEvent> {

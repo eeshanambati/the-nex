@@ -75,6 +75,7 @@ mod win {
     use windows_sys::Win32::System::Threading::{
         CreateEventW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE, INFINITE,
     };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
 
     /// Per sign-in session, so a link only ever reaches the copy on the same desktop.
     const SHOW_EVENT: &str = "Local\\TheNexGui.ShowWindow";
@@ -92,6 +93,9 @@ mod win {
             if event.is_null() {
                 return false;
             }
+            // Pass on this copy's right to take the foreground (it was just started by a click),
+            // so the open copy's window can come to the front instead of only flashing.
+            AllowSetForegroundWindow(ASFW_ANY);
             let told = SetEvent(event) != 0;
             CloseHandle(event);
             told

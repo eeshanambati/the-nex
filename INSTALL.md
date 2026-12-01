@@ -5,8 +5,11 @@ extraction, scores new programs with a small on-device AI model, kills malicious
 PowerShell/shell one-liners, and catches ransomware with decoy "canary" files. Detection runs
 entirely on the device. While you are signed in, the dashboard talks to Supabase (sign-in, a small
 device-status summary every 60 s and a command check every 15 s, which reveals your IP address and
-activity times to Supabase); a pasted wallpaper URL contacts that page's host and then the image host it points to, following redirects. Device rows and command history stay on Supabase after sign-out or uninstall until removed from the Devices page; in-app account deletion isn't available yet. See
-Settings → Privacy in the app for the full list.
+activity times to Supabase); a pasted wallpaper URL contacts that page's host and then the image host it points to, following redirects. Device rows and command history stay on Supabase after sign-out or uninstall until removed from the Devices page; in-app account deletion isn't available yet. The
+assistant's local AI sets itself up once when the app opens: it downloads Ollama from ollama.com
+(and Ollama's official GitHub release) and an AI model from Ollama's library, which those sites
+see; you can switch this off in the assistant, and what you type to the assistant stays on the
+computer. See Settings → Privacy in the app for the full list.
 
 ## Windows 10 / 11 (64-bit)
 

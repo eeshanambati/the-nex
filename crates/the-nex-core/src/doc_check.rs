@@ -64,108 +64,35 @@ enum Group {
     Scrambled,
 }
 
-/// One readable rule: the text looked for (lower case), its group and the technical name shown
-/// under Advanced. The plain wording is per group, in `macro_reasons`.
-struct TextRule {
-    needle: &'static str,
-    group: Group,
-}
-
-/// Macro text rules. Matching ignores case and tolerates the single zero byte that VBA's own
-/// compression puts between runs of plain text, and the zero bytes of UTF-16 text.
-const MACRO_RULES: &[TextRule] = &[
-    TextRule {
-        needle: "autoopen",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "auto_open",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "autoexec",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "autoclose",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "auto_close",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "document_open",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "document_close",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "workbook_open",
-        group: Group::AutoRun,
-    },
-    TextRule {
-        needle: "wscript.shell",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "shellexecute",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "shell(",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "urldownloadtofile",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "xmlhttp",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "winhttprequest",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "adodb.stream",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "powershell",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "cmd.exe",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "mshta",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "certutil",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "regsvr32",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "rundll32",
-        group: Group::Behaviour,
-    },
-    TextRule {
-        needle: "strreverse",
-        group: Group::Scrambled,
-    },
-    TextRule {
-        needle: "callbyname",
-        group: Group::Scrambled,
-    },
+/// Macro text rules, as data: the text looked for (lower case) and what it means. Matching
+/// ignores case and tolerates the single zero byte that VBA's own compression puts between runs
+/// of plain text, and the zero bytes of UTF-16 text. The plain wording is per group, in
+/// `macro_reasons`.
+#[rustfmt::skip]
+const MACRO_RULES: &[(&str, Group)] = &[
+    ("autoopen", Group::AutoRun),
+    ("auto_open", Group::AutoRun),
+    ("autoexec", Group::AutoRun),
+    ("autoclose", Group::AutoRun),
+    ("auto_close", Group::AutoRun),
+    ("document_open", Group::AutoRun),
+    ("document_close", Group::AutoRun),
+    ("workbook_open", Group::AutoRun),
+    ("wscript.shell", Group::Behaviour),
+    ("shellexecute", Group::Behaviour),
+    ("shell(", Group::Behaviour),
+    ("urldownloadtofile", Group::Behaviour),
+    ("xmlhttp", Group::Behaviour),
+    ("winhttprequest", Group::Behaviour),
+    ("adodb.stream", Group::Behaviour),
+    ("powershell", Group::Behaviour),
+    ("cmd.exe", Group::Behaviour),
+    ("mshta", Group::Behaviour),
+    ("certutil", Group::Behaviour),
+    ("regsvr32", Group::Behaviour),
+    ("rundll32", Group::Behaviour),
+    ("strreverse", Group::Scrambled),
+    ("callbyname", Group::Scrambled),
 ];
 
 /// Relationship types that load something when an Office document opens. An outside address
@@ -398,12 +325,12 @@ fn macro_reasons(low: &[u8], report: &mut DocReport) {
     let mut auto = Vec::new();
     let mut behaviour = Vec::new();
     let mut scrambled = Vec::new();
-    for rule in MACRO_RULES {
-        if count_loose(low, rule.needle.as_bytes(), 1) > 0 {
-            match rule.group {
-                Group::AutoRun => auto.push(rule.needle),
-                Group::Behaviour => behaviour.push(rule.needle),
-                Group::Scrambled => scrambled.push(rule.needle),
+    for &(needle, group) in MACRO_RULES {
+        if count_loose(low, needle.as_bytes(), 1) > 0 {
+            match group {
+                Group::AutoRun => auto.push(needle),
+                Group::Behaviour => behaviour.push(needle),
+                Group::Scrambled => scrambled.push(needle),
             }
         }
     }

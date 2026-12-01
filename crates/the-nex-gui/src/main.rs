@@ -181,6 +181,7 @@ fn setting_name(key: &str) -> &str {
         "canary" => "the Ransomware tripwire",
         "dry_run" => "Look-only mode (dry run)",
         "scan_schedule" => "the scheduled scan",
+        "attachments" => "Attachment folders", // sprint F17: attachment folders
         other => other,
     }
 }

@@ -142,6 +142,11 @@ fn user_homes() -> Vec<PathBuf> {
         .collect()
 }
 
+/// sprint F17: attachment folders. Every real user's home folder.
+pub fn user_home_dirs() -> Vec<PathBuf> {
+    user_homes()
+}
+
 fn home_folders(names: &[&str]) -> Vec<PathBuf> {
     folders_in(&user_homes(), names)
 }

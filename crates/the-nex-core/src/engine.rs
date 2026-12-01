@@ -337,6 +337,9 @@ pub fn is_regular_file(path: &Path) -> bool {
 
 /// Live path: waits for the writer to finish, then inspects.
 pub fn scan_path(cfg: &AppConfig, scanner: &BinaryAiScanner, path: &Path, telemetry: &Telemetry) {
+    // sprint F17: attachment folders (a file there is only reported)
+    let judged = crate::attachments::judging_config(cfg, path);
+    let cfg: &AppConfig = &judged;
     if should_ignore(cfg, path) || !is_regular_file(path) {
         return;
     }
@@ -754,6 +757,7 @@ fn watch_plan(cfg: &AppConfig) -> Vec<(PathBuf, bool)> {
             plan.push((dir, false));
         }
     }
+    crate::attachments::add_to_watch_plan(cfg, &mut plan); // sprint F17: attachment folders
     plan
 }
 

@@ -40,6 +40,7 @@ const TOGGLE_FIELDS = {
   process_guard: "process_guard_enabled",
   canary: "canary_enabled",
   dry_run: "dry_run",
+  attachments: "attachments_enabled", // sprint F17: attachment folders
 };
 const RED_TYPES = new Set(["ZIP_BOMB", "RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT", "MALWARE_AI", "MALWARE_AI_PROCESS", "KNOWN_MALWARE"]);
 const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
@@ -473,6 +474,8 @@ const ENGINE_NAMES = [
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
+  // sprint F17: attachment folders (an extra, report-only check: not one of the five)
+  ["attachments", "Attachment folders", "Checks attachments after your mail app saves them. It does not read your email. Off at first; when on, it only reports.", "mail attachment locations (attachments)"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */
@@ -665,6 +668,7 @@ function renderDashboard(d) {
   fillThresholds("bin_ai", [`malicious ≥ ${t.ai_threshold}`, d.model_loaded ? "onnx" : "heuristic"]);
   fillThresholds("process_guard", [`${count(d.processes_watched)} watched`, `${count(d.processes_inspected)} inspected`]);
   fillThresholds("canary", [`${d.canaries_intact}/${d.canaries.length} intact`, "2s self-write cooldown"]);
+  fillThresholds("attachments", ["report only", "Windows: Outlook Content.Outlook, Windows Mail Files", "Mac: Mail Downloads, Outlook Temp", "Downloads: already watched"]); // sprint F17: attachment folders
 
   facts($("model-facts"), [
     ["Model file", d.model_path],

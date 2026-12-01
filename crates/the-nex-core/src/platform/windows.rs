@@ -181,6 +181,11 @@ fn user_profiles() -> Vec<PathBuf> {
         .collect()
 }
 
+/// sprint F17: attachment folders. Every real user's profile folder.
+pub fn user_home_dirs() -> Vec<PathBuf> {
+    user_profiles()
+}
+
 /// `names` inside the profile plus inside any OneDrive* folder (known-folder redirection).
 fn profile_folders(profile: &Path, names: &[&str]) -> Vec<PathBuf> {
     let mut roots = vec![profile.to_path_buf()];

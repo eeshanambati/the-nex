@@ -52,6 +52,8 @@ Modes:
   --delete <ID>             permanently delete a quarantined file by its quarantine ID
   --set <ENGINE>=<on|off>   toggle known_bad, zip_bomb, bin_ai, process_guard, canary or
                             dry_run
+  --set attachments=<on|off>
+                            watch the folders where mail apps save attachments (report only)
   --set scan_schedule=<off|daily|weekly>
                             run a report-only scan of Downloads and Desktop on a schedule
   --allow <SHA256>          never flag the one file with this SHA-256 again (needs
@@ -93,16 +95,19 @@ pub enum Engine {
     ProcessGuard,
     Canary,
     DryRun,
+    /// sprint F17: attachment folders
+    Attachments,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 6] = [
+    pub const ALL: [Engine; 7] = [
         Engine::KnownBad,
         Engine::ZipBomb,
         Engine::BinAi,
         Engine::ProcessGuard,
         Engine::Canary,
         Engine::DryRun,
+        Engine::Attachments, // sprint F17: attachment folders
     ];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -115,6 +120,7 @@ impl Engine {
             "process_guard" | "lotl" | "process" => Some(Engine::ProcessGuard),
             "canary" | "canaries" => Some(Engine::Canary),
             "dry_run" | "dryrun" => Some(Engine::DryRun),
+            "attachments" | "attachment_folders" => Some(Engine::Attachments), // sprint F17: attachment folders
             _ => None,
         }
     }
@@ -127,6 +133,7 @@ impl Engine {
             Engine::ProcessGuard => "process_guard",
             Engine::Canary => "canary",
             Engine::DryRun => "dry_run",
+            Engine::Attachments => "attachments", // sprint F17: attachment folders
         }
     }
 }
@@ -422,6 +429,8 @@ pub struct RuntimeToggles {
     pub process_guard_enabled: bool,
     pub canary_enabled: bool,
     pub dry_run: bool,
+    /// sprint F17: attachment folders (off by default; missing in older files: off).
+    pub attachments_enabled: bool,
     /// Missing in files from before the schedule existed: off.
     #[serde(deserialize_with = "schedule::lenient")]
     pub scan_schedule: ScanSchedule,
@@ -436,6 +445,7 @@ impl Default for RuntimeToggles {
             process_guard_enabled: true,
             canary_enabled: true,
             dry_run: false,
+            attachments_enabled: false, // sprint F17: attachment folders
             scan_schedule: ScanSchedule::Off,
         }
     }
@@ -450,6 +460,7 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled,
             Engine::Canary => self.canary_enabled,
             Engine::DryRun => self.dry_run,
+            Engine::Attachments => self.attachments_enabled, // sprint F17: attachment folders
         }
     }
 
@@ -461,6 +472,7 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled = enabled,
             Engine::Canary => self.canary_enabled = enabled,
             Engine::DryRun => self.dry_run = enabled,
+            Engine::Attachments => self.attachments_enabled = enabled, // sprint F17: attachment folders
         }
     }
 
@@ -578,6 +590,7 @@ pub struct LiveToggles {
     process_guard: AtomicBool,
     canary: AtomicBool,
     dry_run: AtomicBool,
+    attachments: AtomicBool, // sprint F17: attachment folders
     scan_schedule: AtomicU8,
     loaded_mtime: AtomicU64,
 }
@@ -591,6 +604,7 @@ impl LiveToggles {
             process_guard: AtomicBool::new(true),
             canary: AtomicBool::new(true),
             dry_run: AtomicBool::new(false),
+            attachments: AtomicBool::new(false), // sprint F17: attachment folders
             scan_schedule: AtomicU8::new(0),
             loaded_mtime: AtomicU64::new(0),
         };
@@ -624,6 +638,9 @@ impl LiveToggles {
             .store(toggles.process_guard_enabled, Ordering::SeqCst);
         self.canary.store(toggles.canary_enabled, Ordering::SeqCst);
         self.dry_run.store(toggles.dry_run, Ordering::SeqCst);
+        // sprint F17: attachment folders
+        self.attachments
+            .store(toggles.attachments_enabled, Ordering::SeqCst);
         self.scan_schedule
             .store(toggles.scan_schedule as u8, Ordering::SeqCst);
     }
@@ -640,6 +657,7 @@ impl LiveToggles {
             process_guard_enabled: self.process_guard.load(Ordering::SeqCst),
             canary_enabled: self.canary.load(Ordering::SeqCst),
             dry_run: self.dry_run.load(Ordering::SeqCst),
+            attachments_enabled: self.attachments.load(Ordering::SeqCst), // sprint F17: attachment folders
             scan_schedule: self.scan_schedule(),
         }
     }

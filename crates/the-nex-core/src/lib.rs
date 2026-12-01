@@ -1,5 +1,6 @@
 pub mod ai_policy;
 pub mod allowlist;
+pub mod attachments; // sprint F17: attachment folders
 pub mod bin_ai;
 pub mod canary;
 pub mod check_file;

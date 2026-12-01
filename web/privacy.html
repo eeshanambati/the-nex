@@ -25,13 +25,14 @@
   </header>
   <main id="main" class="wrap narrow doc">
     <h1>Privacy</h1>
-    <p>Last updated 2026-11-25. Operator and contact details: to be added by the project owner.</p>
+    <p>Last updated 2026-12-01. Operator and contact details: to be added by the project owner.</p>
 
     <h2>In short</h2>
     <ul>
       <li>The Nex checks files on your computer. Your files are never uploaded.</li>
-      <li>You do not need an account.</li>
+      <li>Protection works without an account. The app's window asks you to sign in.</li>
       <li>No cookies, no ads and no visitor statistics, on the website or in the app.</li>
+      <li>From version 0.5.0, the assistant can use a local AI. The first time the app opens, it downloads that AI from the internet. What you type to the assistant stays on your computer.</li>
     </ul>
 
     <h2>This website</h2>
@@ -56,6 +57,7 @@
       <li>In a full scan, which you start: every account's files and the places programs are installed. On Windows that is the whole main drive.</li>
       <li>When you open the startup list: what starts with the computer.</li>
       <li>It puts hidden decoy files in Desktop and Documents to notice ransomware.</li>
+      <li>When you ask the assistant what is installed: the names and makers of your installed programs (on a Mac, the apps in your Applications folders). It only reads that list.</li>
     </ul>
 
     <h2>Folders it must leave alone</h2>
@@ -72,8 +74,17 @@
       <li>AegisMesh is a simulation. Camera pictures are used on your computer and are never recorded or sent.</li>
     </ul>
 
+    <h2>The assistant and its local AI (version 0.5.0 and later)</h2>
+    <ul>
+      <li>The first time the app opens, it sets up a local AI by itself. It downloads Ollama, a free, separate app, from ollama.com and Ollama's official GitHub page. It installs Ollama only if its digital signature checks out. Then it downloads the AI model that fits your computer from Ollama's model library.</li>
+      <li>Those sites see your IP address, and Ollama's privacy policy covers those downloads. You can stop this in the assistant with "Don't set up by itself". Nothing is installed when the app runs as administrator.</li>
+      <li>Your questions and the conversation go only to Ollama on your own computer, never over the internet. With each question the app also tells the AI your computer's specs and how busy it is.</li>
+      <li>The AI is never given your event log, file names, or anything in quarantine. Questions about your protection are answered from the app's own data.</li>
+      <li>The conversation is kept in memory only, and is gone when the app closes.</li>
+    </ul>
+
     <h2>If you sign in</h2>
-    <p>Signing in is optional. If you do, Supabase receives and stores:</p>
+    <p>Protection works without signing in, but the app's window needs it. When you sign in, Supabase receives and stores:</p>
     <ul>
       <li>Your email, a scrambled form of your password, and sign-in logs with your IP address and app type.</li>
       <li>About once a minute, a summary of your computer: its number and name, its system, the app version, whether it is on, and how many threats, files in quarantine and decoy files it has. No file locations and no event details.</li>

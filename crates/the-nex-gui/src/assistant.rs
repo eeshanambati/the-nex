@@ -65,9 +65,16 @@ const MANUAL_MARKER: &str = "assistant-manual-setup";
 const NOT_RUNNING: &str = "The local AI (Ollama) is not running. Start Ollama, then try again.";
 const TOO_SLOW: &str = "The local AI stopped answering or took too long. Try a shorter question.";
 const NO_MODEL: &str = "No local AI model is downloaded yet. Ask me to set up the local AI.";
-const UNSIGNED: &str = "Ollama's signature could not be verified, so it was not installed.";
+const UNSIGNED: &str = "The download is not signed by Ollama, so it was not installed.";
 const ELEVATED: &str = "Open The Nex normally (not as administrator) to install the local AI.";
-const NOT_SIGNED: &str = "The Ollama here is not validly signed, so it was not started.";
+const NOT_SIGNED: &str = "The Ollama here is not signed by Ollama, so it was not started.";
+
+/// Who signs Ollama: the company's name on its Windows signature, its Apple Team ID on macOS
+/// (the Team ID in the designated requirement of Ollama.app, `com.electron.ollama`).
+#[cfg(windows)]
+const OLLAMA_SIGNER: &str = "Ollama Inc.";
+#[cfg(target_os = "macos")]
+const OLLAMA_TEAM: &str = "3MU9H2V9Y9";
 
 /// Models offered, largest first: Ollama's name, the name shown, the download and the memory it
 /// takes while it answers (GB, rounded; Ollama shows the exact size as it downloads).
@@ -274,8 +281,10 @@ fn protection_line() -> String {
         return "Protection right now: unknown.".to_string();
     };
     let t = &state.toggles;
+    // Known malware checks nothing without a list, whatever its switch says.
+    let no_list = t.known_bad_enabled && !state.known_bad.loaded;
     let switches = [
-        t.known_bad_enabled,
+        t.known_bad_enabled && !no_list,
         t.zip_bomb_enabled,
         t.bin_ai_enabled,
         t.process_guard_enabled,
@@ -295,7 +304,12 @@ fn protection_line() -> String {
     let (threats, held) = (state.threats_detected, state.quarantined);
     let first = format!("Protection right now: background service {service}, {on} of 5 checks on");
     let second = format!(", {mode}, {threats} threats so far, {held} files in quarantine.");
-    first + &second
+    let list = if no_list {
+        " Known malware has no list of known malware installed, so it checks nothing."
+    } else {
+        ""
+    };
+    first + &second + list
 }
 
 /// What the model is told: how to talk, what The Nex is, the time, protection, and this computer
@@ -1254,14 +1268,14 @@ fn ollama_programs() -> Vec<(PathBuf, Vec<&'static str>)> {
 }
 
 /// Starts an installed Ollama in the background: true when one started, false when none is
-/// installed, an error when the one there is not validly signed (it is never started).
+/// installed, an error when the one there is not signed by Ollama (it is never started).
 fn start_ollama() -> Result<bool, String> {
     let mut unsigned = false;
     for (program, args) in ollama_programs() {
         if !program.is_file() {
             continue;
         }
-        if !platform::is_trusted_binary(&program) {
+        if !signed_by_ollama(&program) {
             unsigned = true;
             continue;
         }
@@ -1336,6 +1350,23 @@ fn download(url: &str, to: &Path, report: &dyn Fn(SetupProgress)) -> Result<(), 
     fs::rename(&part, to).map_err(|e| e.to_string())
 }
 
+/// Whether Ollama's makers signed `path`, with a valid signature: another maker's valid
+/// signature does not do, and nor does a file in a protected folder that nobody signed.
+#[cfg(windows)]
+fn signed_by_ollama(path: &Path) -> bool {
+    platform::signer_name(path).is_some_and(|name| name == OLLAMA_SIGNER)
+}
+
+#[cfg(target_os = "macos")]
+fn signed_by_ollama(path: &Path) -> bool {
+    platform::is_signed_by_team(path, OLLAMA_TEAM)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn signed_by_ollama(_path: &Path) -> bool {
+    false
+}
+
 /// Downloads Ollama's installer, checks its signature and installs it for this person, silently
 /// and without an administrator prompt.
 #[cfg(windows)]
@@ -1344,7 +1375,7 @@ fn install_ollama(report: &dyn Fn(SetupProgress)) -> Result<(), String> {
     let dir = download_dir().ok_or("No folder to download Ollama to.")?;
     let setup = dir.join("OllamaSetup.exe");
     download(OLLAMA_INSTALLER, &setup, report)?;
-    if !platform::is_trusted_binary(&setup) {
+    if !signed_by_ollama(&setup) {
         let _ = fs::remove_file(&setup);
         return Err(UNSIGNED.to_string());
     }
@@ -1380,7 +1411,7 @@ fn install_ollama(report: &dyn Fn(SetupProgress)) -> Result<(), String> {
     let app = unpacked.join("Ollama.app");
     let server = app.join("Contents/Resources/ollama");
     let unpacked_ok = status.is_ok_and(|s| s.success());
-    if !unpacked_ok || !platform::is_trusted_binary(&server) {
+    if !unpacked_ok || !signed_by_ollama(&server) {
         let _ = fs::remove_dir_all(&unpacked);
         return Err(UNSIGNED.to_string());
     }
@@ -2028,6 +2059,15 @@ mod tests {
         assert_eq!(list, installed(&[("llama3.2:3b", 2019393189)]));
         assert!(served.join().unwrap().starts_with("GET /api/tags "));
         assert_eq!(installed_at("http://127.0.0.1:9").unwrap_err(), NOT_RUNNING);
+    }
+
+    #[test]
+    fn only_ollamas_own_signature_lets_it_install_or_start() {
+        // This test program is not signed by Ollama, and a missing file never passes.
+        let me = std::env::current_exe().unwrap();
+        assert!(!signed_by_ollama(&me));
+        assert!(!signed_by_ollama(Path::new("no-such-ollama-setup.exe")));
+        assert!(UNSIGNED.contains("not signed by Ollama"));
     }
 
     #[test]

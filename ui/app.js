@@ -525,10 +525,18 @@ function engineStateText(engine, d) {
   }[engine];
 }
 
+/** How many of the five checks really work: switched on, and for Known malware a list installed
+    (with no list it checks nothing, whatever its switch says). */
+function workingChecks(d) {
+  const t = d.toggles || {};
+  const kb = d.known_bad || {};
+  const others = ["zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
+  return others + (t.known_bad_enabled && kb.loaded ? 1 : 0);
+}
+
 /** Home's dial, tile captions and decoy count, from the same dashboard state as the rest. */
 function renderHome(d) {
-  const t = d.toggles || {};
-  const on = ["known_bad_enabled", "zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
+  const on = workingChecks(d);
   const fill = $("dial-fill");
   if (!fill) return;
   fill.style.strokeDasharray = `${d.daemon.online ? on / 5 : 0} 1`;
@@ -698,7 +706,7 @@ function renderDashboard(d) {
 /** What protection needs, each on or off. */
 function protectionItems(d) {
   const t = d.toggles || {};
-  const on = ["known_bad_enabled", "zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
+  const on = workingChecks(d);
   const decoys = (d.canaries || []).length;
   return [
     { ok: d.daemon.online, text: "The background service is off", goto: "settings" },

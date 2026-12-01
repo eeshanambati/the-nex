@@ -69,6 +69,13 @@ async function ask(q, over) {
   check("protected: names the Known threats check when it is off", /Known threats check/.test(text(r.reply)) && /4 of 5 on|3 of 5 on/.test(text(r.reply)));
   r = await ask("am i protected", { get_dashboard_state: { ...DASH, dry_run: true } });
   check("protected: look-only mode (dry run) is called out", /Look-only mode \(dry run\)/.test(text(r.reply)));
+  {
+    const allOn = { ...DASH, toggles: { ...DASH.toggles, process_guard_enabled: true } };
+    r = await ask("am i protected", { get_dashboard_state: allOn });
+    check("protected: Known malware without a list is not counted as working", /Mostly/.test(text(r.reply)) && /not active yet: no threat list installed/.test(text(r.reply)) && /4 of 5 on/.test(text(r.reply)));
+    r = await ask("am i protected", { get_dashboard_state: { ...allOn, known_bad: { loaded: true, entries: 1200 } } });
+    check("protected: with a list installed every check counts", /^\["Yes\./.test(text(r.reply)) && /5 of 5 on/.test(text(r.reply)));
+  }
   r = await ask("is it safe?", { get_dashboard_state: { daemon: { online: false } } });
   check("protected: offline", /offline/.test(text(r.reply)));
   r = await ask("What was the last threat?");

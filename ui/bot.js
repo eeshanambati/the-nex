@@ -243,7 +243,10 @@
     const online = !!(dash && dash.daemon && dash.daemon.online);
     if (!online) return { parts: ["Not right now. The background service is offline, so nothing is being watched.", { ul: ["Service: offline"] }], buttons: [go("Open Settings", "settings")] };
     const t = dash.toggles || {};
+    // Known malware checks nothing without a list, whatever its switch says.
+    const noList = t.known_bad_enabled && !(dash.known_bad && dash.known_bad.loaded);
     const off = ENGINES.filter(([k]) => !t[k]).map(([, n]) => n);
+    if (noList) off.unshift("Known threats check (not active yet: no threat list installed)");
     const canaries = Array.isArray(dash.canaries) ? dash.canaries.length : 0;
     const intact = Number(dash.canaries_intact) || 0;
     let head;

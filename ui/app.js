@@ -465,16 +465,101 @@ function focusEngine(engine) {
   });
 }
 
+const ENGINES = [
+  ["known_bad", "Known malware", "Compares files and programs with a list of known malware."],
+  ["zip_bomb", "Trick zip files", "Spots zip files built to fill up the computer, before they are opened."],
+  ["bin_ai", "New programs", "Gives programs from unknown makers a risk score."],
+  ["process_guard", "Dangerous commands", "Stops commands that attacks often use to download or hide things."],
+  ["canary", "Ransomware decoys", "Hidden decoy files that raise the alarm the moment something tampers with them."],
+];
+
+// Static icon markup for the Home tiles (24px grid, stroked like the rest of the app).
+const ENGINE_ICONS = {
+  known_bad: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 5"/><path d="m3.5 12 1.2 1.2L7 11"/><path d="m3.5 18 1.2 1.2L7 17"/></svg>',
+  zip_bomb: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9"/><path d="M10 13h4"/></svg>',
+  bin_ai: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/><path d="M12 12.5v5M9.5 15h5"/></svg>',
+  process_guard: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 10 3 2.5L7 15"/><path d="M12.5 15H17"/></svg>',
+  canary: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11.5V15"/><path d="M12 17.6v.1"/></svg>',
+};
+
+/** Home: one tile per protection. Its switch is a twin of the Settings switch (same handler). */
+function buildEngineTiles() {
+  const holder = $("engine-tiles");
+  if (!holder) return;
+  holder.replaceChildren(...ENGINES.map(([engine, title, description]) => {
+    const icon = el("span", { className: "et-icon" });
+    icon.innerHTML = ENGINE_ICONS[engine];
+    return el("article", { className: "engine-tile", attrs: { "data-engine-tile": engine } }, [
+      el("div", { className: "et-head" }, [
+        icon,
+        el("button", { className: "switch", attrs: { type: "button", role: "switch", "aria-checked": "false", "data-engine": engine, "aria-label": title } }),
+      ]),
+      el("h3", { text: title }),
+      el("p", { className: "et-desc", text: description }),
+      el("p", { className: "et-state", attrs: { "data-engine-state": engine } }),
+    ]);
+  }));
+}
+
+function engineStateText(engine, d) {
+  const t = d.thresholds || {};
+  const kb = d.known_bad || {};
+  const decoys = (d.canaries || []).length;
+  return {
+    known_bad: kb.loaded ? `${count(kb.entries)} known files` : "No list installed yet",
+    zip_bomb: `Flags more than ${t.max_ratio}:1`,
+    bin_ai: d.model_loaded ? "AI model loaded" : "Basic checks only",
+    process_guard: `${count(d.processes_watched)} programs watched`,
+    canary: decoys ? `${d.canaries_intact} of ${decoys} decoys in place` : "No decoys placed yet",
+  }[engine];
+}
+
+/** Home's dial, tile captions and decoy count, from the same dashboard state as the rest. */
+function renderHome(d) {
+  const t = d.toggles || {};
+  const on = ["known_bad_enabled", "zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
+  const fill = $("dial-fill");
+  if (!fill) return;
+  fill.style.strokeDasharray = `${d.daemon.online ? on / 5 : 0} 1`;
+  $("dial-count").textContent = d.daemon.online ? `${on} of 5` : "Off";
+  for (const node of document.querySelectorAll("[data-engine-state]")) node.textContent = engineStateText(node.dataset.engineState, d);
+  const decoys = (d.canaries || []).length;
+  $("stat-decoys").textContent = decoys ? `${d.canaries_intact}/${decoys}` : "0";
+  $("stat-decoys-sub").textContent = decoys ? "decoy files in place" : "no decoys placed yet";
+  for (const button of document.querySelectorAll(".qa[data-run]")) button.disabled = $(button.dataset.run).disabled;
+}
+
+/** Home's "today" count, the 7-day trend on Stopped and its little bars, from the weekly chart. */
+function renderHomeWeek(days) {
+  if (!$("threat-spark")) return;
+  const totals = days.map((d) => d.critical + d.high + d.other);
+  const week = totals.reduce((a, b) => a + b, 0);
+  const today = totals[totals.length - 1];
+  $("today-threats").textContent = count(today);
+  $("today-threats-sub").textContent = today === 1 ? "threat today" : "threats today";
+  const trend = $("stat-threats-trend");
+  trend.hidden = !week;
+  trend.textContent = `+${count(week)} this week`;
+  const max = Math.max(1, ...totals);
+  replaceIfChanged($("threat-spark"), JSON.stringify(totals), () => totals.map((n, i) => {
+    const bar = el("i", { className: i === totals.length - 1 ? "now" : "" });
+    bar.style.height = `${Math.max(8, (n / max) * 100)}%`;
+    return bar;
+  }));
+}
+
+const HOME_SCAN_MS = 30000;
+async function loadHomeExtras(force) {
+  await loadChart(force);
+  if (state.homeScanAt && Date.now() - state.homeScanAt < (force ? 2000 : HOME_SCAN_MS)) return;
+  state.homeScanAt = Date.now();
+  const info = await call("get_scan_schedule").catch(() => null);
+  if (info) $("today-scan").textContent = NexSummary.lastScanText(info, formatDateTime);
+}
+
 function buildEngineRows() {
   const rows = $("engine-rows");
-  const engines = [
-    ["known_bad", "Known malware", "Compares files and programs with a list of known malware."],
-    ["zip_bomb", "Trick zip files", "Spots zip files built to fill up the computer, before they are opened."],
-    ["bin_ai", "New programs", "Gives programs from unknown makers a risk score."],
-    ["process_guard", "Dangerous commands", "Stops commands that attacks often use to download or hide things."],
-    ["canary", "Ransomware decoys", "Hidden decoy files that raise the alarm the moment something tampers with them."],
-  ];
-  for (const [engine, title, description] of engines) {
+  for (const [engine, title, description] of ENGINES) {
     const thresholds = el("div", { className: "thresholds", attrs: { "data-thresholds": engine } });
     rows.append(el("div", { className: "row", attrs: { "data-engine-row": engine } }, [
       el("div", {}, [el("h3", { text: title }), el("p", { className: "muted", text: description }), el("details", { className: "more" }, [el("summary", { text: "Technical details" }), thresholds])]),
@@ -534,6 +619,7 @@ function renderDashboard(d) {
   $("stat-threats-sub").textContent = d.dry_run ? "threats seen, not stopped" : "threats so far";
   setCount($("stat-quarantined"), d.quarantined);
   renderProtection(d);
+  renderHome(d);
   if (window.NexSetup) window.NexSetup.render(d);
 
   const badge = $("quarantine-badge");
@@ -638,6 +724,7 @@ async function loadChart(force) {
   days.forEach((d, i) => Object.assign(d, chart.days[i]));
   const byType = new Map(Object.entries(chart.by_type));
   renderChartFacts(days, byType);
+  renderHomeWeek(days);
   const max = Math.max(1, ...days.map((d) => d.critical + d.high + d.other));
   replaceIfChanged($("threat-chart"), JSON.stringify(days), () => days.map((d, index) => {
     const total = d.critical + d.high + d.other;
@@ -1120,6 +1207,7 @@ async function refresh(force) {
     }
     await loadEvents();
     if (state.page === "activity" && $("week").open) await loadChart(force);
+    if (state.page === "overview") await loadHomeExtras(force);
     const quarantine = await call("list_quarantine").catch((error) => {
       if (state.page === "quarantine") notice(errorText(error), true);
       return state.quarantine;
@@ -1467,6 +1555,7 @@ async function toggleEngine(button) {
 
 function wire() {
   buildEngineRows();
+  buildEngineTiles();
   wireCameraDialog();
   for (const item of document.querySelectorAll(".nav-item")) item.addEventListener("click", () => showPage(item.dataset.page));
   // Anything with data-goto opens that page (tiles, engine cards, score items, links); a switch
@@ -1479,6 +1568,11 @@ function wire() {
   document.addEventListener("click", (event) => {
     const target = event.target.closest("[data-goto]");
     if (target && !event.target.closest(".switch")) go(target);
+  });
+  // Home's quick actions press the real buttons, so busy states and errors stay in one place.
+  document.addEventListener("click", (event) => {
+    const action = event.target.closest(".qa[data-run]");
+    if (action && !action.disabled) $(action.dataset.run).click();
   });
   document.addEventListener("click", (event) => {
     const button = event.target.closest(".switch[data-engine]");

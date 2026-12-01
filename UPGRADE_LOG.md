@@ -44,10 +44,29 @@ Branch `upgrade/real-antivirus`.
 - **Freeze at 11:42:43.** Not merged, stopped by the freeze: F9, F13, F14, F15, F16, F17 (their branches
   `sprint/<id>` are on GitHub with notes in `docs/features/<id>.md`).
 - **CI.** Checkpoint branch `sprint/ci-check-1` (cff6f8e: the sprint base with F2, F4, F5 and F10) passed on Windows
-  and macOS in run 46586223021: format, compile with `-D warnings`, every Rust and Node test, the live checks and
-  both installers (artifacts TheNexSetup-windows-x64 and the-nex-macos). The merges after it (F1, F3, F6, F7, F8,
-  F11, F12, F18) had not been compiled by CI at the end of the sprint; the final run on this branch's head was
-  still running at the deadline. Lane CI runs were cancelled to free the runners for these two runs.
+  and macOS in run 46586223021. **The final run 46588897952 on this branch's head (5b67aa5, all twelve merges:
+  F1 to F8, F10 to F12, F18) passed on Windows (16 min 31 s) and macOS (9 min 3 s)**: format,
+  compile with `-D warnings`, every Rust and Node test (including every new sprint test), the live end-to-end checks,
+  the AI parity and false-positive check, the AegisMesh simulation, and both installers with their install, verify
+  and uninstall smoke tests. The macOS step that runs the ignored test `no_running_program_loses_its_protection`
+  passed (1 passed). Lane CI runs were cancelled during the sprint to free the runners.
+- **Installers** (from run 46588897952, not installed on any computer): `TheNexSetup-windows-x64` (22.3 MB, the
+  one-click Windows installer), `the-nex-macos` (51.2 MB, the macOS build), `the-nex-windows-x64` (27.4 MB,
+  the bare programs) and `aegismesh-windows-x64` (15.7 MB), at
+  https://github.com/eeshanambati/the-nex/actions/runs/46588897952 (signed-in GitHub account needed to download).
+- **Clippy (report only) findings in run 46588897952.** The run page shows "Process completed with exit code 101"
+  (macOS) and "exit code 1" (Windows). Both come from the clippy step, which F3 made report-only
+  (`continue-on-error`); no test failed. Clippy stops at the first crate that fails, so `the-nex-gui` and
+  `the-nex-daemon` were not linted. Findings, none of them a wrong result:
+  - `crates/the-nex-core/src/doc_check.rs:388` (F12): `entries < 0xFFFF && entries <= MAX_DECLARED_ENTRIES`; the
+    first test can never decide anything because `MAX_DECLARED_ENTRIES` is 50,000. Redundant, not a bug.
+  - `crates/the-nex-core/src/removable.rs:232` (F10): `% 3 == 0` instead of `.is_multiple_of(3)`.
+  - `crates/the-nex-core/src/script_check.rs:779` (F11): clippy asks for another form of `chunks_exact(2)`.
+  - `crates/the-nex-core/src/script_check.rs:822` (F11): `sort_by` could be `sort_by_key`.
+  - `crates/the-nex-core/src/platform/windows.rs:597` (before the sprint, Windows only): `chunks_exact(2)`.
+  - `crates/aegismesh-core/src/camera_taps.rs:63` and `tap_classifier.rs:146`: left alone (AegisMesh is out of
+    scope and is being renamed on its own branch).
+  Fix these and lint the other crates before making clippy blocking.
 - **Measured:** only F2's sync request rates, with simulated time (`scripts/test_sync_calm.js`): a quiet hour went
   from 300 requests to 16, and a busy hour from 324 to 93. No detection rate or speed was measured.
 - Round 2's pull request: eeshanambati/the-nex#5 (opened by the lead at 11:21 from Round 2's prepared description;

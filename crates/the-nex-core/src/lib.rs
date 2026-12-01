@@ -12,6 +12,8 @@ pub mod notifier;
 pub mod platform;
 pub mod process_guard;
 pub mod quarantine;
+// sprint F18: ransomware safety copies (not active yet: no setting or screen calls it)
+pub mod safety_copies;
 pub mod scan_jobs;
 pub mod schedule;
 pub mod skiplist;

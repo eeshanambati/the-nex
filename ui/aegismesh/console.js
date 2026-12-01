@@ -2203,6 +2203,11 @@
       section.inert = !on;
       if (on) section.classList.add("in");
     }
+    // A graph drawn while its part was hidden has the hidden layout's size: draw it again shown.
+    requestAnimationFrame(() => {
+      drawTaps($("tap-timeline"), state.taps);
+      if ($("cam-stop").disabled) drawEnergyIdle();
+    });
     try { sessionStorage.setItem(VIEW_KEY, view); } catch (e) { /* no storage */ }
     try { history.replaceState(null, "", `#${view}`); } catch (e) { /* sandboxed */ }
     movePill();

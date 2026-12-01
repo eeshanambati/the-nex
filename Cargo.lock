@@ -2399,7 +2399,10 @@ dependencies = [
 name = "nexward-gui"
 version = "0.6.0"
 dependencies = [
+ "block2",
  "nexward-core",
+ "objc2",
+ "objc2-foundation",
  "serde_json",
  "tauri",
  "tauri-build",

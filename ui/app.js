@@ -921,6 +921,7 @@ function quarantineRows(q) {
   detail.append(reportButton({ ...q, target: q.original_path, timestamp: q.quarantined_at },
     ...(allowable ? [quarantineButton("allow_quarantined", "Restore and always allow", q.id)] : [])));
   if (allowable) detail.append(el("p", { className: "detail-note", text: allowNote("allow_quarantined", q.id, fileName(q.original_path), q.sha256, " The file is restored first.") }));
+  if (open && window.NexLeftovers) detail.append(NexLeftovers.section(q.original_path, call, el)); // sprint F14: startup change alerts (leftovers)
   return expandable(cells, detail, open, () => {
     state.openQuarantine = open ? null : q.id;
     renderQuarantine();

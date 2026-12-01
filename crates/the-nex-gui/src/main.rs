@@ -11,6 +11,7 @@ mod menubar;
 #[cfg(target_os = "macos")]
 mod quitguard;
 mod startup;
+mod startup_leftovers; // sprint F14: startup change alerts
 mod summary;
 
 use chrono::Utc;
@@ -1317,6 +1318,7 @@ fn main() {
             summary::set_scan_schedule,
             summary::save_summary_report,
             startup::check_startup,
+            startup_leftovers::startup_leftovers, // sprint F14: startup change alerts
             admin::get_open_as_admin,
             admin::set_open_as_admin
         ])

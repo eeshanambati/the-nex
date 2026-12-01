@@ -484,7 +484,11 @@ fn inspect_zip<R: Read + Seek>(
         }
         let (name, encrypted, is_dir) = match archive.by_index_raw(index) {
             Ok(entry) => (entry.name().to_string(), entry.encrypted(), entry.is_dir()),
-            Err(_) => continue,
+            // A damaged entry: the rest is still looked at, and the report says it is partial.
+            Err(_) => {
+                report.partial = true;
+                continue;
+            }
         };
         if is_dir {
             continue;

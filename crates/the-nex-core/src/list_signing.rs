@@ -520,6 +520,20 @@ mod tests {
     }
 
     #[test]
+    fn the_import_command_parses() {
+        let parse =
+            |args: &[&str]| config::parse_args(args.iter().map(|a| std::ffi::OsString::from(*a)));
+        assert_eq!(
+            parse(&["--import-list", "update.nexlist"]).unwrap().mode,
+            config::Mode::ImportList(PathBuf::from("update.nexlist"))
+        );
+        assert!(parse(&["--import-list"]).is_err());
+        assert!(parse(&["--import-list", "a.nexlist", "--hash-list", "b.bin"]).is_err());
+        assert!(parse(&["--import-list", "a.nexlist", "--allow-name", "x"]).is_err());
+        assert!(config::USAGE.contains("--import-list"));
+    }
+
+    #[test]
     fn huge_and_malformed_inputs_are_refused() {
         let dir = temp("huge");
         let cfg = AppConfig::for_base_dir(&dir.join("data"));

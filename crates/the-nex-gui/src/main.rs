@@ -1319,6 +1319,7 @@ fn main() {
             assistant::assistant_chat,
             assistant::assistant_setup,
             assistant::assistant_set_auto_setup,
+            assistant::assistant_set_consent, // sprint F1: download consent
             assistant::assistant_stop,
             assistant::assistant_warm_up,
             assistant::open_ollama_download,

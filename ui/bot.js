@@ -6,6 +6,8 @@
    - read-only: callLive() only ever forwards the commands in ALLOWED_COMMANDS;
    - setting the local AI up (by itself when the app opens, or from a button), stopping an
      answer and opening Ollama's page go through SETUP_COMMANDS, never from typed text;
+   - nothing is downloaded until the person presses Install on a question that says what, from
+     where, how big and what is checked; Not now is remembered (the app checks this too);
    - user text is capped, stripped of control chars and only ever shown via textContent;
    - event/file data is clipped and shown as data (<code>), never interpreted;
    - requests to change protection or delete files get a fixed refusal that points to the page;
@@ -18,7 +20,7 @@
 (function () {
   const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat", "assistant_find_programs"]);
   // Only from the panel itself or a button the person pressed, never from typed text.
-  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download", "assistant_open"]);
+  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download", "assistant_open", "assistant_set_consent"]);
   const WARM_UP_EVERY_MS = 5 * 60000; // the model stays in memory 10 minutes after use
   const SETUP_EVENT = "assistant://setup";
   const CHUNK_EVENT = "assistant://chunk";
@@ -329,6 +331,38 @@
   const SETUP_AGAIN = { label: "Check again", ask: "Set up local AI" };
   const SET_UP_NOW = { label: "Set up now", act: "setup" };
 
+  /* sprint F1: download consent. Nothing is downloaded until the person presses Install; the
+     question says what is downloaded, from where, how big, what is checked and that it is optional. */
+  const INSTALL = { label: "Install", act: "consent_yes" };
+  const NOT_NOW = { label: "Not now", act: "consent_no" };
+  const agreed = (st) => Boolean(st && st.consent === "agreed");
+  function consentAnswer(st) {
+    const s = (st && st.suggestion) || {};
+    const size = typeof s.download_gb === "number" && Number.isFinite(s.download_gb) && s.download_gb > 0 ? `about ${s.download_gb.toFixed(1)} GB` : "its size shows while it downloads";
+    const model = clip(s.label, 60) || "an AI model that fits this computer";
+    const installer = clip(st && st.installer_size, 40) || "about 2 GB";
+    const parts = [
+      "Want me to chat about anything, not just your protection? I can install a free AI that runs on this computer. It's optional.",
+      { ul: [
+        "What gets downloaded: Ollama, a free separate app that runs AI models, and then one AI model for it.",
+        `How big: Ollama's installer is ${installer} (the exact size shows while it downloads), and the model, ${model}, is ${size}.`,
+        "From where: Ollama from ollama.com and its official GitHub releases; the model from Ollama's model library.",
+        "What it's for: answering everyday questions right here. Nothing you type leaves this computer.",
+        "What The Nex checks: Ollama's installer is used only if its digital signature is valid and names Ollama as the publisher. If not, the download is deleted and nothing is installed.",
+      ] },
+      "If you say Not now, everything else in The Nex keeps working, and I still answer questions about your protection. You can change your mind later by asking me to set up the local AI.",
+    ];
+    if (st && st.consent === "declined") parts.unshift("You said Not now before, so nothing was downloaded.");
+    return { parts, buttons: [INSTALL, NOT_NOW] };
+  }
+  /* What the panel does when the app opens: "none" (chat is ready, or the person said Not now),
+     "setup" (they said yes before: start Ollama and finish the setup) or "offer" (ask them). */
+  function openingStep(st) {
+    if (!st || st.model) return "none";
+    if (agreed(st)) return "setup";
+    return st.consent === "declined" ? "none" : "offer";
+  }
+
   /* `setup`: what the panel knows of the automatic setup ({ busy, text, failed }). */
   function setupAnswer(st, setup) {
     const now = setup || {};
@@ -336,6 +370,10 @@
     if (st.model) return { parts: [["Chat is on. I'm using ", d(clip(st.model, 60)), " on this computer, so nothing you type leaves it. Ask me anything."], ...warnList(st)], buttons: [] };
     const s = st.suggestion || {};
     const pick = `Best fit for this computer: ${clip(s.why, 240)}`;
+    if (!agreed(st) && !now.busy && !st.setting_up) {
+      if (s.fits_disk === false) return { parts: ["The local AI doesn't fit on the disk right now.", pick, ...warnList(st)], buttons: [SETUP_AGAIN] };
+      return consentAnswer(st);
+    }
     if (now.busy || st.setting_up) {
       return {
         parts: [`I'm setting up the local AI by myself right now: ${clip(now.text, 160) || "working"}. It downloads once; after that I can chat about anything, right here on this computer.`, pick, ...warnList(st)],
@@ -452,6 +490,9 @@
     auto_off: "Stops the local AI from setting itself up when the app opens.",
     auto_on: "Lets the local AI set itself up when the app opens, starting now.",
     get_ollama: "Opens Ollama's download page in your web browser.",
+    // sprint F1: download consent (merged with F5: the consent buttons are allowed kinds)
+    consent_yes: "Saves your yes, then downloads and sets up the local AI (Ollama and an AI model).",
+    consent_no: "Saves your answer. Nothing is downloaded.",
   });
   const EVENT_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
   // A system tool's fixed name ("task_manager"), or "app:" and a program name the app listed.
@@ -589,7 +630,7 @@
     };
   }
 
-  const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, setupText, makeLimiter, answer, createBrain };
+  const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, setupText, makeLimiter, answer, createBrain, consentAnswer, openingStep };
   Core.vetButton = vetButton; // sprint F5: actions ask first
 
   /* ---------- DOM ---------- */
@@ -661,6 +702,7 @@
     if (!host || host.dataset.ready) return;
     host.dataset.ready = "1";
     let setup = { busy: false, text: "", failed: "" };
+    let offer = null; // sprint F1: the Install / Not now question waits for the panel to open
     let streamId = 0;
     let streamBubble = null;
     const brain = createBrain({ ...deps, setup: () => setup, streaming: (id) => { streamId = id; } });
@@ -808,6 +850,19 @@
     const act = async (name) => {
       try {
         if (name === "setup") return await runSetup(false);
+        // sprint F1: download consent. The answer is saved by the app; only Install starts a download.
+        if (name === "consent_yes") {
+          await callSetup(deps.call, "assistant_set_consent", { agreed: true });
+          brain.forget();
+          return await runSetup(false);
+        }
+        if (name === "consent_no") {
+          await callSetup(deps.call, "assistant_set_consent", { agreed: false });
+          brain.forget();
+          offer = null;
+          launcher.title = "";
+          return addBot({ parts: ["Okay, nothing was downloaded. Everything else in The Nex keeps working, and I can still answer questions about your protection. Ask me to set up the local AI if you change your mind."], buttons: [] });
+        }
         if (name === "auto_off") {
           await callSetup(deps.call, "assistant_set_auto_setup", { on: false });
           return addNote("The local AI won't set itself up when the app opens. The download already running finishes.");
@@ -856,7 +911,12 @@
       if (open) {
         if (!greeted) {
           greeted = true;
-          brain.status().then((st) => addBot(st && st.model ? HELLO : HELP), () => addBot(HELP));
+          brain.status().then((st) => {
+            addBot(st && st.model ? HELLO : HELP);
+            // sprint F1: download consent. The question waits in the panel; nothing pops up.
+            if (offer && openingStep(st) === "offer") addBot(consentAnswer(st));
+            offer = null;
+          }, () => addBot(HELP));
         }
         refreshMode().catch(() => {});
         // Opening the panel loads the model, so the first answer does not wait for it.
@@ -876,7 +936,16 @@
     launcher.addEventListener("click", () => setOpen(panel.hidden));
     close.addEventListener("click", () => setOpen(false));
     doc.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); setOpen(false); } });
-    runSetup(true).catch(() => {});
+    // sprint F1: download consent. When the app opens, only the status is read. The setup runs by
+    // itself only if the person said Install before; otherwise the panel offers the question.
+    brain.status(true).then((st) => {
+      const step = openingStep(st);
+      if (step === "setup") return runSetup(true);
+      if (step === "offer") {
+        offer = true;
+        launcher.title = "Nex can install a free local AI, if you want it. Open Nex to decide.";
+      }
+    }).catch(() => {});
   }
 
   window.NexBot = { start, _core: Core };

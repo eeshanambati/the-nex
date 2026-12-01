@@ -240,7 +240,7 @@ async function ask(q, over) {
   check("typed text never downloads a model or opens a page", typed.length > 0 && !typed.some((c) => core.SETUP_COMMANDS.includes(c)));
   let refusedSetup = false;
   try { core.callSetup(liveCall(), "toggle_engine"); } catch (e) { refusedSetup = true; }
-  check("callSetup runs only the setup steps and the open button", refusedSetup && core.SETUP_COMMANDS.join() === "assistant_setup,assistant_set_auto_setup,assistant_stop,assistant_warm_up,open_ollama_download,assistant_open");
+  check("callSetup runs only the setup steps and the open button", refusedSetup && core.SETUP_COMMANDS.join() === "assistant_setup,assistant_set_auto_setup,assistant_stop,assistant_warm_up,open_ollama_download,assistant_open,assistant_set_consent");
 
   console.log("opening pages and programs");
   for (const [q, page] of [['open "Settings" for me', "settings"], ["take me to the quarantine page please", "quarantine"], ["go to startup", "startup"], ["show me my activity", "activity"], ["open the protection settings", "engines"], ["open AegisMesh", "aegismesh"], ["can you open the look tab", "look"]]) {
@@ -270,12 +270,12 @@ async function ask(q, over) {
     await brain.ask("another one");
     check("a new chat sends nothing said before", call.args.assistant_chat.turns.length === 1);
   }
-  r = await ask("set up local ai", { assistant_status: { ...READY, model: null, ollama: false, auto: true } });
-  check("setup: not set up yet -> explains and offers Set up now", /Ollama/.test(text(r.reply)) && /Llama 3\.2 3B/.test(text(r.reply)) && r.reply.buttons.map((b) => b.act).join() === "setup");
-  r = await ask("set up local ai", { assistant_status: { ...READY, model: null, auto: false } });
+  r = await ask("set up local ai", { assistant_status: { ...READY, model: null, ollama: false, auto: true, consent: "agreed" } });
+  check("setup: not set up yet, download agreed -> explains and offers Set up now", /Ollama/.test(text(r.reply)) && /Llama 3\.2 3B/.test(text(r.reply)) && r.reply.buttons.map((b) => b.act).join() === "setup");
+  r = await ask("set up local ai", { assistant_status: { ...READY, model: null, auto: false, consent: "agreed" } });
   check("setup: automatic setup off -> Set up now and Set up by itself", r.reply.buttons.map((b) => b.act).join() === "setup,auto_on");
   {
-    const call = liveCall({ assistant_status: { ...READY, model: null, ollama: false, auto: true } });
+    const call = liveCall({ assistant_status: { ...READY, model: null, ollama: false, auto: true, consent: "agreed" } });
     const busy = core.createBrain({ call, now: () => 0, setup: () => ({ busy: true, text: "downloading the AI model, 40% of 2.0 GB" }) });
     const during = await busy.ask("set up local ai");
     check("setup: while it runs -> says what it is doing, offers to stop doing it by itself", /setting up the local AI by myself right now: downloading the AI model, 40%/.test(text(during)) && during.buttons.map((b) => b.act).join() === "auto_off");

@@ -99,8 +99,12 @@ const MACRO_RULES: &[(&str, Group)] = &[
 /// on one of these is template injection (or a remote object) and is reported.
 const REMOTE_LOAD_TYPES: &[&str] = &["/attachedtemplate", "/oleobject", "/frame", "/subdocument"];
 
-/// Address beginnings that point outside the document.
-const OUTSIDE_TARGETS: &[&str] = &["http://", "https://", "file://", "\\\\", "//"];
+/// Address beginnings that point at another computer (the internet or a network share).
+const REMOTE_TARGETS: &[&str] = &["http://", "https://", "\\\\", "//"];
+
+/// Relationship types where a file on this computer is an ordinary "Paste link" (a linked Excel
+/// range or frame), so a `file://` target there is detail, not an alert.
+const LOCAL_LINK_TYPES: &[&str] = &["/oleobject", "/frame"];
 
 /// Endings of a web address that downloads a program or script.
 const PROGRAM_ENDINGS: &[&str] = &[
@@ -496,19 +500,33 @@ fn rels_reasons(bytes: &[u8], report: &mut DocReport) {
     let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
     let mut found = 0usize;
     let mut example = String::new();
+    let mut local_links = 0usize;
     for chunk in text.split("<relationship").skip(1).take(MAX_COUNT) {
         let element = chunk.split('>').next().unwrap_or("");
         let kind = attribute(element, "type").unwrap_or("");
         let target = attribute(element, "target").unwrap_or("");
         let external = attribute(element, "targetmode").is_some_and(|m| m == "external");
         let loads = REMOTE_LOAD_TYPES.iter().any(|t| kind.ends_with(t));
-        let outside = OUTSIDE_TARGETS.iter().any(|p| target.starts_with(p));
-        if external && loads && outside {
+        if !external || !loads {
+            continue;
+        }
+        let remote = REMOTE_TARGETS.iter().any(|p| target.starts_with(p));
+        let local = target.starts_with("file://");
+        if local && LOCAL_LINK_TYPES.iter().any(|t| kind.ends_with(t)) {
+            local_links += 1;
+        } else if remote || local {
             found += 1;
             if example.is_empty() {
                 example = display_name(target);
             }
         }
+    }
+    if local_links > 0 {
+        report.add(
+            "It shows a linked file from this computer.",
+            format!("external local link (file://) x{local_links}"),
+            false,
+        );
     }
     if found > 0 {
         report.add(
@@ -553,17 +571,23 @@ fn inspect_pdf(bytes: &[u8], report: &mut DocReport) {
     // Names may be written with #xx escapes (/J#61vaScript); decoded once so they still match.
     let text = decode_name_escapes(bytes);
     let js = count_pdf_name(&text, b"/JavaScript") + count_pdf_name(&text, b"/JS");
-    let open_action = count_pdf_name(&text, b"/OpenAction") + count_pdf_name(&text, b"/AA");
+    let open_action = count_pdf_name(&text, b"/OpenAction");
+    // /AA = actions on a page or form field (typing, leaving a field); ordinary fillable forms
+    // use them to format numbers, so on their own they are detail, not an alert.
+    let field_actions = count_pdf_name(&text, b"/AA");
     let launch = count_pdf_name(&text, b"/Launch");
     let embedded = count_pdf_name(&text, b"/EmbeddedFile");
     if js > 0 && open_action > 0 {
         report.add(
             "It is set to run a script as soon as it is opened.",
-            format!(
-                "/OpenAction or /AA with /JavaScript (/JS) x{}",
-                js.min(MAX_COUNT)
-            ),
+            format!("/OpenAction with /JavaScript (/JS) x{}", js.min(MAX_COUNT)),
             true,
+        );
+    } else if js > 0 && field_actions > 0 {
+        report.add(
+            "It contains scripts that run when you use the page or its form fields.",
+            format!("/AA with /JavaScript (/JS) x{}", js.min(MAX_COUNT)),
+            false,
         );
     } else if js > 0 {
         report.add(
@@ -886,6 +910,93 @@ mod tests {
         let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n3 0 obj << /S /URI /URI (https://example.org/help) >> endobj\n4 0 obj << /JSON 1 >> endobj\n%%EOF";
         let report = inspect_bytes(pdf);
         assert!(report.reasons.is_empty(), "{report:?}");
+    }
+
+    #[test]
+    fn a_fillable_pdf_form_with_field_scripts_is_not_an_alert() {
+        // Tax and school forms format numbers with field scripts (/AA), not on opening.
+        let pdf =
+            br"%PDF-1.7 << /AA << /K << /S /JavaScript /JS (AFNumber_Keystroke\(2\)) >> >> >>";
+        let report = inspect_bytes(pdf);
+        assert!(!report.is_suspect(), "{report:?}");
+        assert!(
+            report.summary().contains("form fields"),
+            "{}",
+            report.summary()
+        );
+        assert!(!report.summary().contains("as soon as it is opened"));
+    }
+
+    #[test]
+    fn a_linked_excel_range_on_this_computer_is_not_an_alert() {
+        // "Paste link" of an Excel range in a school report.
+        let rels = br#"<Relationships><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="file:///C:/Users/student/Book1.xlsx" TargetMode="External"/></Relationships>"#;
+        let doc = zip_of(&[
+            ("[Content_Types].xml", CONTENT_TYPES.to_vec()),
+            ("word/document.xml", PLAIN_DOC.to_vec()),
+            ("word/_rels/document.xml.rels", rels.to_vec()),
+        ]);
+        let report = inspect_bytes(&doc);
+        assert!(!report.is_suspect(), "{report:?}");
+        assert!(report.summary().contains("linked file from this computer"));
+    }
+
+    #[test]
+    fn a_template_or_object_from_a_network_share_or_file_template_is_flagged() {
+        let rels = br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="\\203.0.113.7\share\o.bin" TargetMode="External"/></Relationships>"#;
+        let doc = zip_of(&[
+            ("word/document.xml", PLAIN_DOC.to_vec()),
+            ("word/_rels/document.xml.rels", rels.to_vec()),
+        ]);
+        assert!(inspect_bytes(&doc).is_suspect());
+        let rels = br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" Target="file:///C:/Temp/t.dotm" TargetMode="External"/></Relationships>"#;
+        let doc = zip_of(&[
+            ("word/document.xml", PLAIN_DOC.to_vec()),
+            ("word/_rels/settings.xml.rels", rels.to_vec()),
+        ]);
+        assert!(inspect_bytes(&doc).is_suspect());
+    }
+
+    #[test]
+    fn the_hook_records_nothing_while_off_and_one_alert_when_switched_on() {
+        let root = std::env::temp_dir().join(format!("thenex-doccheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let cfg = AppConfig::for_base_dir(&root.join("base"));
+        // A harmless stand-in .docm: text that only looks like an auto-run macro.
+        let path = root.join("stand-in.docm");
+        let doc = zip_of(&[
+            ("[Content_Types].xml", CONTENT_TYPES.to_vec()),
+            ("word/document.xml", PLAIN_DOC.to_vec()),
+            (
+                "word/vbaProject.bin",
+                stand_in_vba("Sub AutoOpen()\r\nEnd Sub"),
+            ),
+        ]);
+        std::fs::write(&path, doc).unwrap();
+        let alerts = |cfg: &AppConfig| -> Vec<ThreatEvent> {
+            quarantine::read_recent_events(&cfg.events_log, 1 << 20)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e.threat_type == THREAT_TYPE)
+                .collect()
+        };
+
+        // Off by default: nothing is recorded.
+        assert!(!cfg.engine_enabled(Engine::ScriptDocCheck));
+        check_and_report(&cfg, &path, false);
+        assert!(alerts(&cfg).is_empty());
+
+        // Switched on: exactly one report-only alert, and the file is left where it was.
+        let mut toggles = cfg.toggles.snapshot();
+        toggles.set(Engine::ScriptDocCheck, true);
+        cfg.toggles.apply(toggles);
+        check_and_report(&cfg, &path, false);
+        let found = alerts(&cfg);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].action_taken, "ALERT_RAISED");
+        assert!(path.exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

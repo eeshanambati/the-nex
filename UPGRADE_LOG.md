@@ -20,6 +20,7 @@
 - Round 2's pull request is owned by the session that built it (`upgrade/real-antivirus`, CI running); it opens it
   when CI is green and does not merge it.
 - 11:09 F4 merged: website figures carry their source ("1 in 175" kept with its method, USENIX 70.2% corrected), plain check names, scripts/test_web_claims.js, Node tests 10/10, fmt ok
+- 11:19 F10 merged: USB drive check on connect (off by default, look-only, trusted drives need admin; Rust not compiled yet, CI run 133 for 9e432a9 still queued), Node tests 11/11, fmt ok
 
 Branch `upgrade/real-antivirus`.
 

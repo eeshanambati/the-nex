@@ -81,8 +81,9 @@ is not recognised as removable).
 - It has not been tested against live malware on a real computer. The automatic tests use
   harmless stand-ins. The AI was measured on the public EMBER2024 research data (results in
   [docs/TECHNICAL.md](docs/TECHNICAL.md)); no detection rate on real computers has been measured.
-- No list of known threats comes with this version, and you cannot add one: the Known threats
-  check finds nothing until a version is built with a list.
+- No list of known threats comes with this version, so the Known threats check says "Not active
+  yet: no threat list installed" and finds nothing. An administrator can import a signed list
+  (`--import-list`), but this version has no list-signing key built in yet, so every list is refused.
 - It cannot block a program before it runs: it sees a new program about half a second after it
   starts. Programs that were already running when The Nex started are only reported.
 - It cannot clean up malware that is already running deep in the system: there is no kernel

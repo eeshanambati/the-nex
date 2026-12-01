@@ -184,7 +184,8 @@
     const r = await post("auth/v1/recover", { email: e });
     if (r.offline) return { ok: false, error: OFFLINE };
     if (!r.ok) return { ok: false, error: friendly(r.status, r.body) };
-    return { ok: true, message: "If an account uses " + e + ", a reset email is on its way. If it shows a code, type the code below with a new password." };
+    // sprint F2: the code step is not active yet (the default reset email has no code), so say so plainly.
+    return { ok: true, message: "If an account uses " + e + ", a reset email is on its way. Typing a code from that email here is not active yet: the email does not include a code yet. If you can't sign in, use Report a problem (Settings, General)." };
   }
 
   // The code from the reset email -> a session, then the new password is saved. Signed in after.
@@ -230,7 +231,8 @@
       setChoice("skip");
       return { ok: true, deleted: true, message: "Your account and its list of computers were deleted. You are signed out. The Nex keeps protecting this computer." };
     }
-    return { ok: true, received: true, message: "Request received. Your account will be deleted, and you will be signed out when that happens. The Nex keeps protecting this computer." };
+    // sprint F2: no server path promises a later deletion or an email, so word this neutrally.
+    return { ok: true, received: true, message: "Request sent. If you can still sign in with this account after a day, use Report a problem (Settings, General). The Nex keeps protecting this computer." };
   }
 
   function notifySignedIn() {
@@ -370,7 +372,7 @@
         const r = mode === "signup" ? await signUp(e1, p1) : mode === "reset" ? await resetPassword(e1) : await signIn(e1, p1);
         submit.disabled = false; submit.classList.remove("busy");
         if (!r.ok) show(msg, r.error, "error");
-        else if (mode === "reset") { show(msg, r.message, "ok"); const code = $("login-reset-code"); if (code) code.hidden = false; }
+        else if (mode === "reset") show(msg, r.message, "ok"); // sprint F2: the code step stays hidden (not active yet)
         else if (r.needsConfirmation) { setMode("signin"); show(msg, r.message, "ok"); }
         else enter();
       });

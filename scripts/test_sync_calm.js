@@ -35,6 +35,11 @@ async function simulate(opts) {
   const requests = []; // { at, method, url }
   const commands = []; // { id, created_at, status, pickedAt }
   let threats = 0;
+  // sprint F2 (critic): opts.wakeDuringCheck holds the first command check after the warm-up "on the network"
+  // while the window comes back, to catch a second command-check chain.
+  const holdFrom = clock.t + opts.warmupMin * MIN;
+  let held = null;
+  let pollTimersAfterWake = -1;
   const window = {
     NEX_SUPABASE: { url: "https://x.supabase.co", publishableKey: "pk" },
     NexAuth: {
@@ -53,6 +58,9 @@ async function simulate(opts) {
       url = String(url);
       requests.push({ at: clock.t, method: o.method, url });
       const body = o.body ? JSON.parse(o.body) : undefined;
+      if (opts.wakeDuringCheck && !held && clock.t >= holdFrom && o.method === "GET" && url.includes("status=eq.pending")) {
+        return new Promise((res) => { held = { res, done: false }; });
+      }
       let data = [];
       if (o.method === "GET" && url.includes("device_commands") && url.includes("status=eq.pending")) {
         data = commands.filter((c) => c.status === "pending").map((c) => ({ id: c.id, command: "quick_scan", created_at: new Date(c.created_at).toISOString() }));
@@ -95,6 +103,13 @@ async function simulate(opts) {
     if (tm.every) tm.at += tm.every; else timers.delete(id);
     tm.fn();
     await flush();
+    if (held && !held.done) {
+      held.done = true;
+      sync.setHidden(false); // the window comes back while that check is still waiting
+      held.res({ ok: true, status: 200, headers: { get: () => null }, json: async () => [] });
+      await flush();
+      pollTimersAfterWake = [...timers.values()].filter((x) => !x.every).length;
+    }
   }
   sync.stop();
   const inHour = requests.filter((r) => r.at >= hourStart && r.at < hourStart + opts.hourMin * MIN);
@@ -110,6 +125,7 @@ async function simulate(opts) {
     commands: commands.length,
     picked: picked.length,
     maxWaitS: waits.length ? Math.round(Math.max(...waits) / 1000) : 0,
+    pollTimersAfterWake,
   };
 }
 
@@ -136,8 +152,15 @@ async function simulate(opts) {
     const hidden = await simulate({ warmupMin: 10, hourMin: 60, hidden: true, commandEveryMin: 7 });
     check("window hidden: remote commands still picked up within 5 minutes", hidden.picked === hidden.commands && hidden.maxWaitS <= 300, `${hidden.picked}/${hidden.commands}, ${hidden.maxWaitS} s`);
   }
+  {
+    // sprint F2 (critic): waking the window while a command check waits for the network must not
+    // leave two command-check chains running.
+    const w = await simulate({ warmupMin: 10, hourMin: 60, hidden: true, wakeDuringCheck: true });
+    check("wake during a command check: still one command-check chain", w.pollTimersAfterWake === 1, String(w.pollTimersAfterWake));
+    check("wake during a command check: quiet hour stays at most 20 requests", w.perHour <= 20, String(w.perHour));
+  }
   // pure back-off rules
-  const ctx = { window: { NEX_SUPABASE: {}, NexAuth: null }, JSON, Date, Math, Number, String, Promise, Array, Object, encodeURIComponent, Map, Set, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
+  const ctx ={ window: { NEX_SUPABASE: {}, NexAuth: null }, JSON, Date, Math, Number, String, Promise, Array, Object, encodeURIComponent, Map, Set, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
   vm.runInNewContext(src, ctx);
   const d = ctx.window.NexSync.nextPollDelay;
   check("back-off doubles while nothing arrives, capped at 5 min", d(30000, "empty", false) === 60000 && d(240000, "empty", false) === 300000 && d(300000, "empty", false) === 300000);

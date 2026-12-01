@@ -188,6 +188,7 @@ function env({ config = CFG, responses = [], store = new Map(), dom = true, stor
     const r = await e.auth.resetPassword("  a@b.co ");
     check("reset: POSTs the email to auth/v1/recover with the apikey", e.calls.length === 1 && e.calls[0].url === "https://abc.supabase.co/auth/v1/recover" && e.calls[0].body.email === "a@b.co" && e.calls[0].headers.apikey === CFG.publishableKey, e.calls[0] && e.calls[0].url);
     check("reset: reply does not say whether the account exists", r.ok && /^If an account uses a@b\.co/.test(r.message));
+    check("reset: says the code step is not active yet (sprint F2)", /not active yet/.test(r.message) && !/type the code below/.test(r.message));
     check("reset: no password or session stored", !e.store.has("thenex.session"));
   }
   {
@@ -240,7 +241,8 @@ function env({ config = CFG, responses = [], store = new Map(), dom = true, stor
     const e = env({ dom: false, store: signedInStore(), responses: [{ status: 202, body: { status: "received" } }] });
     await e.auth.restore();
     const r = await e.auth.requestDeletion();
-    check("deletion: received -> 'Request received'", r.ok && r.received && /^Request received/.test(r.message) && e.store.has("thenex.session"));
+    // sprint F2 (critic): neutral wording, no promise that no server path backs
+    check("deletion: received -> 'Request sent', no promise", r.ok && r.received && /^Request sent/.test(r.message) && !/will be deleted|you will get an email/i.test(r.message) && e.store.has("thenex.session"));
     const off = env({ dom: false, store: signedInStore(), responses: ["offline"] });
     await off.auth.restore();
     const r2 = await off.auth.requestDeletion();

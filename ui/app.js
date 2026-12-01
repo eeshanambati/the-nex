@@ -2261,7 +2261,7 @@ function startDashboard() {
   wire();
   if (window.NexSync) window.NexSync.start(call); // sprint F2: sign-in is optional: starts only with a session, or later at sign-in
   call("drop_is_never_scan", { on: false }).catch(() => {}); // a reload starts on the first page
-  // Offline assistant (ui/bot.js): read-only, starts only after sign-in like everything else here.
+  // Offline assistant (ui/bot.js): read-only, starts with or without an account (sprint F2).
   if (window.NexBot) {
     const tauriEvents = window.__TAURI__ && window.__TAURI__.event;
     const listen = tauriEvents ? (name, handler) => tauriEvents.listen(name, handler) : null;

@@ -63,7 +63,7 @@
         <li><b>Devices table:</b> device id, device name, platform, app version and a status summary: online, Look-only mode (dry run), number of protections on, and counts of threats, quarantined files and decoy files. The app looks at this summary on your computer every minute and sends it only when it changed (at most once every 2 minutes) and otherwise once every 15 minutes, so your other computers can show this one as online. No file paths or event details are included.</li>
         <li><b>Device commands:</b> the app checks for a quick scan or decoy check that you started from another computer: every 30 seconds at first, then less and less often while nothing arrives, down to once every 5 minutes, and once every 5 minutes while the window is hidden or not used. The command, its status and a small result summary are stored.</li>
         <li><b>Computers page:</b> while it is open and you are using the window, the list is refreshed every 30 seconds at first and less often while nothing changes (down to every 5 minutes).</li>
-        <li><b>Network metadata:</b> these requests reveal your IP address and the times the app is running to Supabase. In a simulated quiet hour the app made 16 requests (it made 300 before this change); see the project's feature notes (F2) for how this was measured.</li>
+        <li><b>Network metadata:</b> these requests reveal your IP address and the times the app is running to Supabase. In a simulated quiet hour the app made 16 requests (it made 300 before this change), not counting the sign-in renewal or the Computers page list while it is open; see the project's feature notes (F2) for how this was measured.</li>
       </ul>
     </section>
 

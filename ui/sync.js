@@ -19,7 +19,9 @@
   const IDLE_MS = 5 * 60 * 1000;
   const POLL_MS = POLL_MIN_MS; // Computers page list: first refresh pace (it slows down too, see below)
   const COMMAND_TTL_MS = 10 * 60 * 1000;
-  const ONLINE_MS = HB_KEEPALIVE_MS + 5 * 60 * 1000; // "Online": checked in within the keep-alive window
+  const ONLINE_MS = HB_KEEPALIVE_MS + 5 * 60 * 1000; // checked in within the keep-alive window
+  // sprint F2: a computer switched off a few minutes ago still counts here, so the label says what it means.
+  const ONLINE_LABEL = "Seen in the last " + Math.round(ONLINE_MS / 60000) + " min";
   const ALLOWED = { quick_scan: "run_quick_scan", verify_canaries: "verify_canaries" };
 
   let callApi = null;
@@ -204,13 +206,15 @@
     { status: "expired", result: null, completed_at: new Date(serverNow()).toISOString() }, "return=minimal");
 
   let delay = POLL_MIN_MS;
-  function loop(g, ms) {
+  let chain = 0; // sprint F2: one command-check chain at a time; wake() starts a new one and the old one ends
+  function loop(g, ms, t = chain) {
     pollTimer = setTimeout(async () => {
-      if (g !== gen) return;
+      if (g !== gen || t !== chain) return;
       let ok = false;
       try { ok = await pollOnce(); } catch { /* keep going */ }
+      if (g !== gen || t !== chain) return; // replaced while this check waited for the network
       delay = nextPollDelay(delay, !ok ? "failed" : lastFound ? "found" : "empty", isQuiet());
-      if (g === gen) loop(g, delay);
+      loop(g, delay, t);
     }, ms);
   }
 
@@ -245,6 +249,7 @@
     if (wasQuiet && !hidden && pollTimer && device) {
       clearTimeout(pollTimer);
       delay = POLL_MIN_MS;
+      chain++; // a check already waiting for the network stops instead of starting a second chain
       loop(gen, POLL_MIN_MS);
     }
   }
@@ -393,7 +398,7 @@
     const title = el("div", "dev-title");
     title.append(el("h3", null, sanitizeName(d.name) || "Unnamed device"));
     if (mine) title.append(el("span", "pill green", "This device"));
-    head.append(title, el("span", "pill status " + (online ? "green" : ""), online ? "Online" : "Last seen " + ago(d.last_seen)));
+    head.append(title, el("span", "pill status " + (online ? "green" : ""), online ? ONLINE_LABEL : "Last seen " + ago(d.last_seen))); // sprint F2: not "Online"
 
     const facts = el("div", "dev-facts");
     facts.append(

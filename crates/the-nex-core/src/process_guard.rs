@@ -469,7 +469,13 @@ fn loads_module(option: &str) -> bool {
 /// A setting in a process's environment that makes this interpreter (or, for `DYLD_` and `LD_`,
 /// any program) load code from elsewhere before its script.
 fn loads_code_before(interpreter: &str, variable: &str) -> bool {
-    let variable = variable.to_ascii_uppercase();
+    // Names are exact outside Windows, and the real ones are upper case: macOS adds lower-case
+    // notes of its own to every process's list (`dyld_file=...`), which are not settings.
+    let variable = if cfg!(windows) {
+        variable.to_ascii_uppercase()
+    } else {
+        variable.to_string()
+    };
     let own: &[&str] = match interpreter {
         "python" | "pythonw" => &["PYTHON"],
         "node" | "nodejs" => &["NODE_", "ELECTRON_RUN_AS_NODE"],
@@ -1747,7 +1753,9 @@ mod tests {
     #[test]
     fn settings_that_load_other_code_count_for_their_own_interpreter() {
         assert!(loads_code_before("python", "PYTHONPATH"));
-        assert!(loads_code_before("node", "node_options"));
+        assert!(loads_code_before("node", "NODE_OPTIONS"));
+        assert_eq!(loads_code_before("node", "node_options"), cfg!(windows));
+        assert_eq!(loads_code_before("python", "dyld_file"), cfg!(windows));
         assert!(loads_code_before("powershell", "DYLD_INSERT_LIBRARIES"));
         assert!(!loads_code_before("powershell", "PYTHONPATH"));
         assert!(!loads_code_before("python", "HOME"));

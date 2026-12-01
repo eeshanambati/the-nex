@@ -131,19 +131,21 @@
       : `${alert.from}${at}: needs help. Place: ${place}`;
   }
 
-  // Whether a recognised trigger sends a real alert now. Off, unpaired, not recognised, already
-  // waiting or cooling down: no.
+  // Whether a recognised trigger sends a real alert now. Off, unpaired, not recognised, a real
+  // alert already waiting or cooling down: no. A test alert still going out never holds back a
+  // real one (the app replaces it).
   function triggerDecision({ accepted, paired, sending, outgoing, cooldownLeftMs }) {
     if (!accepted) return { fire: false, why: "not_recognised" };
     if (!paired || !sending) return { fire: false, why: "off" };
-    if (outgoing && (outgoing.state === "waiting" || outgoing.state === "sending")) return { fire: false, why: "pending" };
+    if (outgoing && !outgoing.test && (outgoing.state === "waiting" || outgoing.state === "sending")) return { fire: false, why: "pending" };
     if (cooldownLeftMs > 0) return { fire: false, why: "cooldown" };
     return { fire: true, why: "ok" };
   }
 
-  // The tap pad checks the rhythm by itself once the taps stop, but only while sending is on.
-  function padShouldAutoCheck({ sending, tapCount, sinceLastTapMs, quietMs, minTaps = 3 }) {
-    return Boolean(sending) && tapCount >= minTaps && sinceLastTapMs >= quietMs;
+  // The tap pad checks the rhythm by itself once the taps stop, but only while sending is on and
+  // not while the person is recording calibration samples on the same pad.
+  function padShouldAutoCheck({ sending, tapCount, sinceLastTapMs, quietMs, minTaps = 3, calibrating = false }) {
+    return Boolean(sending) && !calibrating && tapCount >= minTaps && sinceLastTapMs >= quietMs;
   }
 
   return {

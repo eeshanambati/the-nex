@@ -381,20 +381,29 @@
     const quietMs = state.profile.quiet_ms || 1300;
     link.padTimer = setTimeout(() => {
       const since = performance.now() - state.lastTap;
-      if (!NexWardLink.padShouldAutoCheck({ sending: linkLive(), tapCount: state.taps.length, sinceLastTapMs: since, quietMs })) return;
+      // Recording calibration samples (a rhythm name typed or samples added) is not an emergency.
+      const calibrating = state.samples.length > 0 || $("cal-name").value.trim() !== "";
+      if (!NexWardLink.padShouldAutoCheck({ sending: linkLive(), tapCount: state.taps.length, sinceLastTapMs: since, quietMs, calibrating })) return;
       testTaps()
-        .then(() => { state.taps = []; state.tapOrigin = null; updateTapCount(); })
+        .then((queued) => {
+          // Start afresh after a real alert; otherwise keep the taps (for Add sample or Test).
+          if (queued) { state.taps = []; state.tapOrigin = null; updateTapCount(); }
+        })
         .catch((error) => toast(errorText(error), true));
     }, quietMs + 60);
   }
 
-  async function testTaps() {
-    if (!state.taps.length) { toast("Tap the rhythm on the pad first."); return; }
+  // `demo`: the built-in "Show me the rhythm" performance, which never sends a real alert.
+  // Resolves true when a real alert was queued.
+  async function testTaps(demo = false) {
+    if (!state.taps.length) { toast("Tap the rhythm on the pad first."); return false; }
     const verdict = await api("classify", { taps_ms: state.taps, profile: state.profile });
-    const real = verdict.accepted ? await linkTrigger("tap rhythm on the pad") : null;
-    renderVerdict($("tap-verdict"), verdict, real ? real.text : "", real ? real.title : "");
+    const real = verdict.accepted && demo !== true ? await linkTrigger("tap rhythm on the pad") : null;
+    const title = real ? real.title : demo === true && linkLive() ? "Recognised: a demonstration never sends a real alert" : "";
+    renderVerdict($("tap-verdict"), verdict, real ? real.text : "", title);
     wearable.flash(verdict.accepted ? (real && real.queued ? "sos" : "ok") : "no");
     drawTaps($("tap-timeline"), state.taps, verdict.accepted);
+    return Boolean(real && real.queued);
   }
 
   async function demoRhythm() {
@@ -414,7 +423,8 @@
       updateTapCount();
       drawTaps($("tap-timeline"), state.taps);
     }
-    if (connected()) await testTaps();
+    // A demonstration, not the person's own taps: it never sends a real alert.
+    if (connected()) await testTaps(true);
   }
 
   // ---------------------------------------------------------------- calibration
@@ -1101,7 +1111,7 @@
         numFaces: 1,
         outputFaceBlendshapes: true,
       });
-      setVisionStatus(`On-device vision ready (${vision.delegate}); nothing is sent anywhere`, "ok");
+      setVisionStatus(`On-device vision ready (${vision.delegate}); the camera picture never leaves this device`, "ok");
     })();
     try {
       await vision.loading;
@@ -1267,7 +1277,7 @@
     overlay.getContext("2d").clearRect(0, 0, overlay.width, overlay.height);
     hud("");
     setTip("sign-tip", null);
-    if (vision.hand) setVisionStatus(`On-device vision ready (${vision.delegate}); nothing is sent anywhere`, "ok");
+    if (vision.hand) setVisionStatus(`On-device vision ready (${vision.delegate}); the camera picture never leaves this device`, "ok");
     setSignUi(false);
   }
 
@@ -1324,7 +1334,7 @@
       signs.fpsFrames = 0;
       signs.fpsSince = now;
       signs.lastTip = now;
-      setVisionStatus(`Watching on this device (${vision.delegate}, ${fps.toFixed(0)} fps); nothing is sent anywhere`, "ok");
+      setVisionStatus(`Watching on this device (${vision.delegate}, ${fps.toFixed(0)} fps); the camera picture never leaves this device`, "ok");
       setTip("sign-tip", signTip(video, frame, now, fps));
     }
     if (signs.teaching) {

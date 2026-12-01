@@ -97,12 +97,16 @@ check("not when not recognised", L.triggerDecision({ ...live, accepted: false })
 check("not when sending is off", L.triggerDecision({ ...live, sending: false }).why === "off");
 check("not when unpaired", L.triggerDecision({ ...live, paired: false }).why === "off");
 check("one at a time", L.triggerDecision({ ...live, outgoing: { state: "waiting" } }).why === "pending");
+check("one at a time while copies go out", L.triggerDecision({ ...live, outgoing: { state: "sending", test: false } }).why === "pending");
+check("a test alert never holds back a real one", L.triggerDecision({ ...live, outgoing: { state: "waiting", test: true } }).fire === true);
+check("nor one whose copies are going out", L.triggerDecision({ ...live, outgoing: { state: "sending", test: true } }).fire === true);
 check("again after the last one was sent", L.triggerDecision({ ...live, outgoing: { state: "sent" } }).fire === true);
 check("respects the cooldown", L.triggerDecision({ ...live, cooldownLeftMs: 5000 }).why === "cooldown");
 check("pad checks itself once taps stop", L.padShouldAutoCheck({ sending: true, tapCount: 6, sinceLastTapMs: 1400, quietMs: 1300 }));
 check("pad waits while still tapping", !L.padShouldAutoCheck({ sending: true, tapCount: 6, sinceLastTapMs: 500, quietMs: 1300 }));
 check("pad never checks itself while sending is off", !L.padShouldAutoCheck({ sending: false, tapCount: 6, sinceLastTapMs: 5000, quietMs: 1300 }));
 check("pad needs a few taps", !L.padShouldAutoCheck({ sending: true, tapCount: 2, sinceLastTapMs: 5000, quietMs: 1300 }));
+check("pad never checks itself while calibrating", !L.padShouldAutoCheck({ sending: true, tapCount: 6, sinceLastTapMs: 5000, quietMs: 1300, calibrating: true }));
 
 if (failures) {
   console.log(`${failures} check(s) failed`);

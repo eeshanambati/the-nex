@@ -43,8 +43,22 @@ pub struct Gpu {
     pub vram_gb: Option<f64>,
 }
 
+/// A program installed on this computer, as it names itself.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Program {
+    pub name: String,
+    /// Who made it, when it says; empty when it does not.
+    pub publisher: String,
+}
+
 /// Graphics memory below this is a processor's built-in graphics, too small to run a model in.
 const DEDICATED_GPU_GB: f64 = 2.0;
+
+/// At most this many installed programs are listed.
+const MAX_PROGRAMS: usize = 2000;
+
+/// A program's name or maker is cut to this many characters.
+const MAX_PROGRAM_TEXT: usize = 100;
 
 impl HostSpecs {
     /// Memory a language model can run in quickly: a graphics card's own memory, or most of the
@@ -274,6 +288,93 @@ fn read_gpus() -> Vec<Gpu> {
     Vec::new()
 }
 
+/// The programs installed on this computer, sorted by name: Windows' list of installed programs
+/// (for everyone and for this person), or the apps in the Applications folders on macOS. Names
+/// are as the programs give them. Read on request, read-only, never sent anywhere.
+pub fn installed_programs() -> Vec<Program> {
+    let mut found = read_programs();
+    found.retain(|p| !p.name.is_empty());
+    found.sort_by_key(|p| p.name.to_lowercase());
+    found.dedup_by(|later, kept| later.name.to_lowercase() == kept.name.to_lowercase());
+    found.truncate(MAX_PROGRAMS);
+    found
+}
+
+/// Text as listed: no control characters, at most `MAX_PROGRAM_TEXT` characters.
+#[cfg(any(windows, target_os = "macos", test))]
+fn tidy(text: &str) -> String {
+    let kept: String = text.chars().filter(|c| !c.is_control()).collect();
+    kept.trim().chars().take(MAX_PROGRAM_TEXT).collect()
+}
+
+/// The entries of "Installed apps": 64-bit and 32-bit programs for everyone, and this person's.
+#[cfg(windows)]
+fn read_programs() -> Vec<Program> {
+    const LIST: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+    const LIST_32: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+    let mut found = Vec::new();
+    for (local_machine, list) in [(true, LIST), (true, LIST_32), (false, LIST)] {
+        let Ok(keys) = crate::platform::read_registry_subkeys(local_machine, list) else {
+            continue;
+        };
+        for key in keys {
+            let entry = format!(r"{list}\{key}");
+            let Ok(values) = crate::platform::read_registry_values(local_machine, &entry) else {
+                continue;
+            };
+            found.extend(program_of(&values.values));
+        }
+    }
+    found
+}
+
+/// A program from its entry; None for parts of Windows and for updates, which "Installed apps"
+/// does not show either.
+#[cfg(windows)]
+fn program_of(values: &[crate::platform::RegistryValue]) -> Option<Program> {
+    let text = |name: &str| data_of(values, name).map(|data| crate::platform::registry_text(&data));
+    let hidden = data_of(values, "SystemComponent").and_then(|data| little_endian(&data));
+    let update = text("ParentKeyName").is_some();
+    if hidden == Some(1) || update {
+        return None;
+    }
+    let name = tidy(&text("DisplayName")?);
+    let publisher = text("Publisher").map(|p| tidy(&p)).unwrap_or_default();
+    Some(Program { name, publisher })
+}
+
+/// The apps in /Applications and in this person's Applications folder.
+#[cfg(target_os = "macos")]
+fn read_programs() -> Vec<Program> {
+    let mut places = vec![std::path::PathBuf::from("/Applications")];
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    places.extend(home.map(|home| home.join("Applications")));
+    let mut found = Vec::new();
+    for place in places {
+        let Ok(entries) = std::fs::read_dir(&place) else {
+            continue;
+        };
+        for entry in entries.flatten().take(MAX_PROGRAMS) {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("app") {
+                continue;
+            }
+            let Some(stem) = path.file_stem() else {
+                continue;
+            };
+            let name = tidy(&stem.to_string_lossy());
+            let publisher = String::new();
+            found.push(Program { name, publisher });
+        }
+    }
+    found
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn read_programs() -> Vec<Program> {
+    Vec::new()
+}
+
 /// "1536 MB" or "8 GB" in GB.
 #[cfg(any(target_os = "macos", test))]
 fn size_gb(text: &str) -> Option<f64> {
@@ -301,6 +402,30 @@ mod tests {
         let free = specs.disk_free_gb.unwrap();
         assert!(free > 0.0 && free <= specs.disk_total_gb.unwrap());
         assert!(!specs.drives.is_empty());
+    }
+
+    #[test]
+    fn installed_programs_are_listed_tidily() {
+        let programs = installed_programs();
+        assert!(programs.len() <= MAX_PROGRAMS);
+        for program in &programs {
+            assert!(!program.name.is_empty());
+            assert!(program.name.chars().count() <= MAX_PROGRAM_TEXT);
+            assert!(!program.name.chars().any(char::is_control));
+        }
+        let names: Vec<String> = programs.iter().map(|p| p.name.to_lowercase()).collect();
+        assert!(
+            names.windows(2).all(|pair| pair[0] < pair[1]),
+            "sorted, no repeats"
+        );
+        if cfg!(windows) {
+            // Every Windows computer, a build machine too, lists some installed programs.
+            assert!(!programs.is_empty());
+        }
+        let long = format!(" A\u{7}B{} ", "c".repeat(300));
+        assert_eq!(tidy(&long).chars().count(), MAX_PROGRAM_TEXT);
+        assert!(tidy(&long).starts_with("ABccc"));
+        assert_eq!(tidy("  VALORANT\r\n"), "VALORANT");
     }
 
     #[test]

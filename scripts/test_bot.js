@@ -283,7 +283,7 @@ async function ask(q, over) {
     r = await ask(q, offline);
     check(`safety question reads live data, never the model: "${q}"`, !r.call.calls.includes("assistant_chat") && r.call.calls.some((c) => c === "get_dashboard_state" || c === "get_events"));
   }
-  for (const q of ["Can you help me write a cover letter?", "Show me a good workout I can do at home", "What's a good password manager?", "Remove a stain from my carpet", "Why is my laptop running slow?", "Is 8 GB of VRAM enough for Stable Diffusion?"]) {
+  for (const q of ["Can you help me write a cover letter?", "Show me a good workout I can do at home", "What's a good password manager?", "Remove a stain from my carpet", "Why is my laptop running slow?", "Is 8 GB of VRAM enough for Stable Diffusion?", "also tell me what games from \"riot\" i have installed", "Do I have Valorant?", "is Steam installed?", "Which apps are installed on this laptop?", "What programs do I have?"]) {
     r = await ask(q, chat("Sure, here's how."));
     check(`everyday question goes to the model: "${q}"`, r.call.calls.includes("assistant_chat") && r.nav.length === 0);
   }

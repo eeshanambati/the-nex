@@ -40,6 +40,7 @@ const TOGGLE_FIELDS = {
   process_guard: "process_guard_enabled",
   canary: "canary_enabled",
   dry_run: "dry_run",
+  removable: "removable_enabled", // sprint F10: USB drive check
 };
 const RED_TYPES = new Set(["ZIP_BOMB", "RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT", "MALWARE_AI", "MALWARE_AI_PROCESS", "KNOWN_MALWARE"]);
 const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
@@ -55,6 +56,7 @@ const TYPE_LABELS = {
   QUICK_SCAN: "Quick scan",
   FULL_SCAN: "Full scan",
   SCHEDULED_SCAN: "Scheduled scan",
+  USB_DRIVE_CHECK: "USB drive check", // sprint F10: USB drive check
   QUARANTINE_RESTORE: "Put back",
   QUARANTINE_DELETE: "Deleted",
   ALLOWLIST: "Always allowed",
@@ -123,6 +125,8 @@ const TYPE_NOTES = {
   QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
   QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
   SCHEDULED_SCAN: "A scan The Nex started by itself on your schedule. It only reports what it finds and never moves or deletes anything.",
+  // sprint F10: USB drive check
+  USB_DRIVE_CHECK: "A USB drive or memory card was plugged in and The Nex took a quick look at it. It only reports; nothing on the drive is changed, moved or deleted.",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -473,6 +477,8 @@ const ENGINE_NAMES = [
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
+  // sprint F10: USB drive check (an extra check: not one of the five counted on Home)
+  ["removable", "USB drive check", "When you plug in a USB stick or memory card, The Nex takes a quick look at it and tells you what it found. It only reports: nothing on the drive is changed. Off unless you switch it on.", "removable-volume arrival scan (removable)"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */

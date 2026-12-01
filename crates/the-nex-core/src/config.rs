@@ -54,6 +54,8 @@ Modes:
                             dry_run
   --set scan_schedule=<off|daily|weekly>
                             run a report-only scan of Downloads and Desktop on a schedule
+  --set removable=<on|off>  USB drive check: a quick look-only check of each USB drive
+                            plugged in (off by default)
   --allow <SHA256>          never flag the one file with this SHA-256 again (needs
                             administrator rights); with --allow-name NAME and --allow-type TYPE
   --allow-event <ID>        the same for the file of one logged detection: the SHA-256 is the one
@@ -93,16 +95,20 @@ pub enum Engine {
     ProcessGuard,
     Canary,
     DryRun,
+    // sprint F10: USB drive check
+    Removable,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 6] = [
+    pub const ALL: [Engine; 7] = [
         Engine::KnownBad,
         Engine::ZipBomb,
         Engine::BinAi,
         Engine::ProcessGuard,
         Engine::Canary,
         Engine::DryRun,
+        // sprint F10: USB drive check
+        Engine::Removable,
     ];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -115,6 +121,8 @@ impl Engine {
             "process_guard" | "lotl" | "process" => Some(Engine::ProcessGuard),
             "canary" | "canaries" => Some(Engine::Canary),
             "dry_run" | "dryrun" => Some(Engine::DryRun),
+            // sprint F10: USB drive check
+            "removable" | "usb" | "usb_drive_check" => Some(Engine::Removable),
             _ => None,
         }
     }
@@ -127,6 +135,8 @@ impl Engine {
             Engine::ProcessGuard => "process_guard",
             Engine::Canary => "canary",
             Engine::DryRun => "dry_run",
+            // sprint F10: USB drive check
+            Engine::Removable => "removable",
         }
     }
 }
@@ -422,6 +432,8 @@ pub struct RuntimeToggles {
     pub process_guard_enabled: bool,
     pub canary_enabled: bool,
     pub dry_run: bool,
+    /// sprint F10: USB drive check (off by default; missing in older files: off).
+    pub removable_enabled: bool,
     /// Missing in files from before the schedule existed: off.
     #[serde(deserialize_with = "schedule::lenient")]
     pub scan_schedule: ScanSchedule,
@@ -437,6 +449,8 @@ impl Default for RuntimeToggles {
             canary_enabled: true,
             dry_run: false,
             scan_schedule: ScanSchedule::Off,
+            // sprint F10: USB drive check
+            removable_enabled: false,
         }
     }
 }
@@ -450,6 +464,8 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled,
             Engine::Canary => self.canary_enabled,
             Engine::DryRun => self.dry_run,
+            // sprint F10: USB drive check
+            Engine::Removable => self.removable_enabled,
         }
     }
 
@@ -461,6 +477,8 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled = enabled,
             Engine::Canary => self.canary_enabled = enabled,
             Engine::DryRun => self.dry_run = enabled,
+            // sprint F10: USB drive check
+            Engine::Removable => self.removable_enabled = enabled,
         }
     }
 
@@ -578,6 +596,8 @@ pub struct LiveToggles {
     process_guard: AtomicBool,
     canary: AtomicBool,
     dry_run: AtomicBool,
+    // sprint F10: USB drive check
+    removable: AtomicBool,
     scan_schedule: AtomicU8,
     loaded_mtime: AtomicU64,
 }
@@ -591,6 +611,8 @@ impl LiveToggles {
             process_guard: AtomicBool::new(true),
             canary: AtomicBool::new(true),
             dry_run: AtomicBool::new(false),
+            // sprint F10: USB drive check
+            removable: AtomicBool::new(false),
             scan_schedule: AtomicU8::new(0),
             loaded_mtime: AtomicU64::new(0),
         };
@@ -624,6 +646,9 @@ impl LiveToggles {
             .store(toggles.process_guard_enabled, Ordering::SeqCst);
         self.canary.store(toggles.canary_enabled, Ordering::SeqCst);
         self.dry_run.store(toggles.dry_run, Ordering::SeqCst);
+        // sprint F10: USB drive check
+        self.removable
+            .store(toggles.removable_enabled, Ordering::SeqCst);
         self.scan_schedule
             .store(toggles.scan_schedule as u8, Ordering::SeqCst);
     }
@@ -641,6 +666,8 @@ impl LiveToggles {
             canary_enabled: self.canary.load(Ordering::SeqCst),
             dry_run: self.dry_run.load(Ordering::SeqCst),
             scan_schedule: self.scan_schedule(),
+            // sprint F10: USB drive check
+            removable_enabled: self.removable.load(Ordering::SeqCst),
         }
     }
 

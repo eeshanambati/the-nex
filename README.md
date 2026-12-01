@@ -11,8 +11,8 @@ antivirus: keep that switched on.
 
 - Windows: `TheNexSetup.exe`, macOS: `TheNex.pkg`, from the
   [Releases page](https://github.com/eeshanambati/the-nex/releases). Step by step:
-  [INSTALL.md](INSTALL.md). The newest release there (v0.4.1) is older than this page: Look-only
-  first start, trusted work folders and purge keeping quarantined files come in the next release.
+  [INSTALL.md](INSTALL.md). Releases up to v0.5.0 are older than this page: Look-only first start,
+  trusted work folders and purge keeping quarantined files come in the first release after v0.5.0.
 - A first install starts in **Look-only mode (dry run)**: The Nex tells you what it finds but
   never stops, moves or deletes anything. A reinstall keeps your earlier settings. When you are
   happy with what it reports, switch Look-only mode off in Settings > Protection.

@@ -62,6 +62,20 @@ const MAX_LINE: u64 = 64 * 1024;
 const MAX_LINES: usize = 500_000;
 /// Marker, in this person's settings folder, that they turned the automatic setup off.
 const MANUAL_MARKER: &str = "assistant-manual-setup";
+/// Marker, next to it, with this person's answer to "Install the local AI?": "agreed" or
+/// "declined". Nothing is downloaded until it says "agreed".
+const CONSENT_MARKER: &str = "assistant-download-consent";
+/// The marker is a few bytes; a bigger file is not ours and counts as "not asked".
+const MAX_CONSENT_BYTES: u64 = 64;
+const NEEDS_CONSENT: &str = "The local AI needs a download, and you have not said yes to it. \
+Press Install in the assistant panel if you want it.";
+/// Roughly how big Ollama's installer is. Measured on 2026-12-01 (Ollama v0.40.19):
+/// OllamaSetup.exe 1,953,925,384 bytes, Ollama-darwin.zip 232,385,746 bytes. It changes with each
+/// release; the exact size shows while it downloads.
+#[cfg(windows)]
+const INSTALLER_SIZE: &str = "about 2 GB";
+#[cfg(not(windows))]
+const INSTALLER_SIZE: &str = "about 230 MB";
 const NOT_RUNNING: &str = "The local AI (Ollama) is not running. Start Ollama, then try again.";
 const TOO_SLOW: &str = "The local AI stopped answering or took too long. Try a shorter question.";
 const NO_MODEL: &str = "No local AI model is downloaded yet. Ask me to set up the local AI.";
@@ -1239,6 +1253,55 @@ fn auto_setup_on() -> bool {
     user_dir().map_or(true, |dir| !dir.join(MANUAL_MARKER).exists())
 }
 
+/// This person's answer to "Install the local AI?" (Ollama and a model, downloaded).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Consent {
+    /// Not asked yet, or the saved answer could not be read: ask, and download nothing.
+    Unasked,
+    Agreed,
+    Declined,
+}
+
+/// An answer as saved; anything else (a damaged or edited marker) counts as not asked.
+fn consent_from(text: &str) -> Consent {
+    match text.trim() {
+        "agreed" => Consent::Agreed,
+        "declined" => Consent::Declined,
+        _ => Consent::Unasked,
+    }
+}
+
+/// The answer saved in the settings folder `dir`.
+fn read_consent(dir: &Path) -> Consent {
+    let marker = dir.join(CONSENT_MARKER);
+    let small = fs::metadata(&marker).is_ok_and(|m| m.is_file() && m.len() <= MAX_CONSENT_BYTES);
+    if !small {
+        return Consent::Unasked;
+    }
+    match fs::read(&marker) {
+        Ok(bytes) => consent_from(&String::from_utf8_lossy(&bytes)),
+        Err(_) => Consent::Unasked,
+    }
+}
+
+/// Saves the answer in the settings folder `dir`.
+fn save_consent(dir: &Path, agreed: bool) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let text: &[u8] = if agreed { b"agreed" } else { b"declined" };
+    fs::write(dir.join(CONSENT_MARKER), text).map_err(|e| e.to_string())
+}
+
+/// This person's answer; without a settings folder, not asked (so nothing is downloaded).
+fn consent() -> Consent {
+    user_dir().map_or(Consent::Unasked, |dir| read_consent(&dir))
+}
+
+/// Ollama or a model may be downloaded only after the person said yes.
+fn may_download(answer: Consent) -> bool {
+    answer == Consent::Agreed
+}
+
 /// Where Ollama is installed, with how to start it in the background.
 #[cfg(windows)]
 fn ollama_programs() -> Vec<(PathBuf, Vec<&'static str>)> {
@@ -1354,7 +1417,14 @@ fn download(url: &str, to: &Path, report: &dyn Fn(SetupProgress)) -> Result<(), 
 /// signature does not do, and nor does a file in a protected folder that nobody signed.
 #[cfg(windows)]
 fn signed_by_ollama(path: &Path) -> bool {
-    platform::signer_name(path).is_some_and(|name| name == OLLAMA_SIGNER)
+    signer_matches(platform::signer_name(path).as_deref(), OLLAMA_SIGNER)
+}
+
+/// Whether the name on a valid signature is exactly `expected`: no other publisher, no
+/// look-alike spelling, and no name at all (unsigned, broken or tampered) never matches.
+#[cfg(any(windows, test))]
+fn signer_matches(name: Option<&str>, expected: &str) -> bool {
+    name.is_some_and(|name| name == expected)
 }
 
 #[cfg(target_os = "macos")]
@@ -1426,6 +1496,7 @@ fn install_ollama(report: &dyn Fn(SetupProgress)) -> Result<(), String> {
 fn start_or_install(
     specs: &HostSpecs,
     pick: &Suggestion,
+    downloads: bool,
     report: &dyn Fn(SetupProgress),
 ) -> Result<(), String> {
     report(progress("start", "Starting the local AI", 0, 0));
@@ -1433,6 +1504,10 @@ fn start_or_install(
         // An installer run by an administrator's app would install for the wrong person.
         if config::running_privileged() {
             return Err(ELEVATED.to_string());
+        }
+        // sprint F1: download consent. Nothing is downloaded before the person said yes.
+        if !downloads {
+            return Err(NEEDS_CONSENT.to_string());
         }
         let need = INSTALL_GB + pick.download_gb + DISK_MARGIN_GB;
         let free = specs.disk_free_gb.unwrap_or(f64::MAX);
@@ -1456,11 +1531,13 @@ fn start_or_install(
 }
 
 /// Sets the local AI up: Ollama installed and running, and a model that fits downloaded.
-fn set_up(report: &dyn Fn(SetupProgress)) -> Result<String, String> {
+/// Without the person's yes (`downloads` false) it only starts an Ollama that is already
+/// installed and uses a model that is already downloaded.
+fn set_up(downloads: bool, report: &dyn Fn(SetupProgress)) -> Result<String, String> {
     let specs = host::read(&models_dir());
     let pick = suggest(&specs);
     if installed_at(OLLAMA).is_err() {
-        start_or_install(&specs, &pick, report)?;
+        start_or_install(&specs, &pick, downloads, report)?;
     }
     let installed = installed_at(OLLAMA)?;
     let budget = model_budget(&specs);
@@ -1469,6 +1546,9 @@ fn set_up(report: &dyn Fn(SetupProgress)) -> Result<String, String> {
     }
     if !pick.fits_disk {
         return Err(warnings(&specs, &pick).join(" "));
+    }
+    if !downloads {
+        return Err(NEEDS_CONSENT.to_string());
     }
     let text = format!("Downloading {}", pick.label);
     report(progress("download", &text, 0, 0));
@@ -1491,6 +1571,10 @@ pub struct Status {
     pub auto: bool,
     /// It is being set up right now.
     pub setting_up: bool,
+    /// The person's answer to "Install the local AI?"; nothing is downloaded before "agreed".
+    pub consent: Consent,
+    /// Roughly how big Ollama's installer is, for the question.
+    pub installer_size: &'static str,
 }
 
 fn status() -> Status {
@@ -1509,6 +1593,8 @@ fn status() -> Status {
         specs,
         auto: auto_setup_on(),
         setting_up: SETTING_UP.load(Ordering::SeqCst),
+        consent: consent(),
+        installer_size: INSTALLER_SIZE,
     }
 }
 
@@ -1520,13 +1606,15 @@ pub async fn assistant_status() -> Result<Status, String> {
 
 static SETTING_UP: AtomicBool = AtomicBool::new(false);
 
-/// Sets the local AI up: by itself when the app opens (`automatic`, unless the person turned
-/// that off), or when the person asks. Progress goes to the page as `SETUP_EVENT`. Answers "off"
-/// or "busy" when it does nothing.
+/// Sets the local AI up: by itself when the app opens (`automatic`, only after the person said
+/// yes to the download and unless they turned that off), or when the person asks. Without their
+/// yes nothing is downloaded. Progress goes to the page as `SETUP_EVENT`. Answers "off" or
+/// "busy" when it does nothing.
 #[tauri::command]
 pub async fn assistant_setup(app: AppHandle, automatic: bool) -> Result<String, String> {
     crate::blocking(move || {
-        if automatic && !auto_setup_on() {
+        let downloads = may_download(consent());
+        if automatic && (!auto_setup_on() || !downloads) {
             return Ok("off".to_string());
         }
         if SETTING_UP.swap(true, Ordering::SeqCst) {
@@ -1542,7 +1630,7 @@ pub async fn assistant_setup(app: AppHandle, automatic: bool) -> Result<String, 
             last.set(Some(Instant::now()));
             let _ = app.emit(SETUP_EVENT, step);
         };
-        let result = set_up(&report);
+        let result = set_up(downloads, &report);
         SETTING_UP.store(false, Ordering::SeqCst);
         match &result {
             Ok(text) => report(progress("ready", text, 0, 0)),
@@ -1568,6 +1656,17 @@ pub async fn assistant_set_auto_setup(on: bool) -> Result<(), String> {
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             fs::write(&marker, b"").map_err(|e| e.to_string())
         }
+    })
+    .await
+}
+
+/// Saves the person's answer to "Install the local AI?" (only from the panel's Install and
+/// Not now buttons). Saying yes downloads nothing by itself: the panel then starts the setup.
+#[tauri::command]
+pub async fn assistant_set_consent(agreed: bool) -> Result<(), String> {
+    crate::blocking(move || {
+        let dir = user_dir().ok_or("No settings folder.")?;
+        save_consent(&dir, agreed)
     })
     .await
 }
@@ -2077,5 +2176,126 @@ mod tests {
         for (path, _) in programs {
             assert!(path.to_string_lossy().contains("Ollama"), "{path:?}");
         }
+    }
+
+    // sprint F1: signer pinning, user consent, tamper tests.
+
+    /// A fresh, empty folder under the system temp folder, for one test.
+    fn temp_folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("nex-f1-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn only_the_exact_ollama_publisher_name_matches() {
+        assert!(signer_matches(Some("Ollama Inc."), "Ollama Inc."));
+        // Another publisher's valid signature does not do.
+        assert!(!signer_matches(
+            Some("Microsoft Corporation"),
+            "Ollama Inc."
+        ));
+        // Look-alike names do not do.
+        for name in [
+            "Ollama Inc",
+            "ollama inc.",
+            "Ollama Inc. ",
+            " Ollama Inc.",
+            "Ollama",
+        ] {
+            assert!(!signer_matches(Some(name), "Ollama Inc."), "{name:?}");
+        }
+        assert!(!signer_matches(Some("Ollama Inc.\0"), "Ollama Inc."));
+        assert!(!signer_matches(Some(""), "Ollama Inc."));
+        // Unsigned, broken or tampered: no name, never a match.
+        assert!(!signer_matches(None, "Ollama Inc."));
+    }
+
+    /// The signer check reads real signatures: Microsoft's PowerShell passes as Microsoft and
+    /// fails as Ollama; a copy with one byte changed has no valid signature at all.
+    #[cfg(windows)]
+    #[test]
+    fn a_tampered_or_foreign_signed_program_is_not_ollama() {
+        let pwsh = Path::new(r"C:\Program Files\PowerShell\7\pwsh.exe");
+        if !pwsh.is_file() {
+            eprintln!("skipped: {pwsh:?} is not installed here");
+            return;
+        }
+        let name = platform::signer_name(pwsh);
+        assert_eq!(name.as_deref(), Some("Microsoft Corporation"));
+        assert!(signer_matches(name.as_deref(), "Microsoft Corporation"));
+        assert!(!signed_by_ollama(pwsh));
+        let dir = temp_folder("tamper");
+        let copy = dir.join("pwsh-copy.exe");
+        let mut bytes = fs::read(pwsh).unwrap();
+        let at = bytes.len() / 3;
+        bytes[at] ^= 0xFF;
+        fs::write(&copy, &bytes).unwrap();
+        let tampered = platform::signer_name(&copy);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(tampered, None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_tampered_or_foreign_signed_program_is_not_ollama() {
+        // Apple signs /bin/ls; it is not Ollama, and nor is a changed copy of it.
+        let ls = Path::new("/bin/ls");
+        assert!(!signed_by_ollama(ls));
+        let dir = temp_folder("tamper");
+        let copy = dir.join("ls-copy");
+        let mut bytes = fs::read(ls).unwrap();
+        let at = bytes.len() / 3;
+        bytes[at] ^= 0xFF;
+        fs::write(&copy, &bytes).unwrap();
+        let signed = signed_by_ollama(&copy);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!signed);
+    }
+
+    #[test]
+    fn nothing_is_downloaded_before_the_person_says_yes() {
+        let dir = temp_folder("consent");
+        // Not asked yet: no download.
+        assert_eq!(read_consent(&dir), Consent::Unasked);
+        assert!(!may_download(read_consent(&dir)));
+        // Not now is remembered, and still no download.
+        save_consent(&dir, false).unwrap();
+        assert_eq!(read_consent(&dir), Consent::Declined);
+        assert!(!may_download(read_consent(&dir)));
+        // Install is remembered, and only then may it download.
+        save_consent(&dir, true).unwrap();
+        assert_eq!(read_consent(&dir), Consent::Agreed);
+        assert!(may_download(read_consent(&dir)));
+        // A damaged, edited or oversized marker counts as not asked.
+        let marker = dir.join(CONSENT_MARKER);
+        for text in [
+            "",
+            "yes",
+            "AGREED",
+            "agreed please",
+            "\u{0}agreed",
+            "declined\nagreed",
+        ] {
+            fs::write(&marker, text).unwrap();
+            assert!(!may_download(read_consent(&dir)), "{text:?}");
+        }
+        fs::write(&marker, "agreed".repeat(1000)).unwrap();
+        assert_eq!(read_consent(&dir), Consent::Unasked);
+        // A folder where the marker should be is not an answer.
+        fs::remove_file(&marker).unwrap();
+        fs::create_dir_all(&marker).unwrap();
+        assert_eq!(read_consent(&dir), Consent::Unasked);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(consent_from(" agreed\n"), Consent::Agreed);
+        assert!(NEEDS_CONSENT.contains("Install"));
+    }
+
+    #[test]
+    fn the_answer_reaches_the_page_in_plain_words() {
+        let text = serde_json::to_string(&[Consent::Unasked, Consent::Agreed, Consent::Declined]);
+        assert_eq!(text.unwrap(), r#"["unasked","agreed","declined"]"#);
+        assert!(INSTALLER_SIZE.starts_with("about "));
     }
 }

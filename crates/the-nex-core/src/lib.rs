@@ -9,6 +9,7 @@ pub mod host;
 pub mod known_bad;
 pub mod logger;
 pub mod notifier;
+pub mod origin; // sprint F13: download origin check
 pub mod platform;
 pub mod process_guard;
 pub mod quarantine;

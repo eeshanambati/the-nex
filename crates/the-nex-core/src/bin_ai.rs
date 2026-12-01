@@ -916,6 +916,7 @@ pub fn scan_and_respond(
         data_dir: &cfg.base_dir,
     });
     let action = ai_policy::spare_work(action, || cfg.in_work_folder(path));
+    let details = crate::origin::with_note(cfg, path, details); // sprint F13: download origin check
     let module = is_native_module(path) && is_library(path);
     let action = match action {
         ai_policy::Action::Quarantine | ai_policy::Action::WouldQuarantine if module => {

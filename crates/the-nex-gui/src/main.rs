@@ -180,6 +180,7 @@ fn setting_name(key: &str) -> &str {
         "process_guard" => "the Sneaky command guard",
         "canary" => "the Ransomware tripwire",
         "dry_run" => "Look-only mode (dry run)",
+        "origin" => "the Download origin check", // sprint F13: download origin check
         "scan_schedule" => "the scheduled scan",
         other => other,
     }

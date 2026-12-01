@@ -1,0 +1,9 @@
+# Known-bad web addresses for the Download origin check (sprint F13).
+#
+# This copy is empty on purpose: The Nex ships no address list, so the check says
+# "not active yet: no address list installed". It is only a template.
+#
+# To use a list, an administrator places a file named known_bad_addresses.txt in The Nex's
+# protected data folder. One host name per line; a host also covers every address under it
+# (evil.example covers dl.evil.example). Lines starting with # are comments. The list is only
+# read on this computer: nothing is sent anywhere.

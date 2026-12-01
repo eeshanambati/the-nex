@@ -273,6 +273,7 @@ pub fn check(cfg: &AppConfig, scanner: &BinaryAiScanner, path: &Path) -> FileChe
             "The Known threats check has no list, so nothing could be checked.".to_string()
         });
     }
+    crate::origin::add_reasons(cfg, &target, score.zip(threshold), suspicious, &mut reasons); // sprint F13: download origin check
     if cfg.is_allowed(&digest) {
         reasons.push(
             "This exact file is on your always-allow list. That does not change this result."

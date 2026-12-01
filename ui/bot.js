@@ -9,7 +9,11 @@
    - user text is capped, stripped of control chars and only ever shown via textContent;
    - event/file data is clipped and shown as data (<code>), never interpreted;
    - requests to change protection or delete files get a fixed refusal that points to the page;
-   - at most 3 messages per second.
+   - at most 3 messages per second;
+   - sprint F5: actions ask first. Nothing opens or starts until the person clicks a button.
+     Every button is rebuilt by vetButton() from a short list of known actions, built by this
+     panel's own code from the person's typed request and the app's own data; the local AI's
+     text, program and app names, file names and events are only ever shown, never obeyed.
    Pure logic (Core) is separate from the DOM so scripts/test_bot.js can test it in Node. */
 (function () {
   const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat", "assistant_find_programs"]);
@@ -420,16 +424,55 @@
     return { parts: chatParts(text), buttons: [], chat: true };
   }
 
-  /* Programs that fit "open …", as buttons: nothing opens until the person clicks one. */
+  /* Programs that fit "open …", as buttons: nothing opens until the person clicks one.
+     sprint F5: actions ask first: the answer asks the question its button answers. */
   function openAnswer(found, what) {
     const list = (Array.isArray(found) ? found : []).filter((p) => p && typeof p.id === "string" && typeof p.name === "string").slice(0, 5);
     if (!list.length) return { parts: [`I couldn't find "${clip(what, 60)}" among the programs I can open. If it's installed, open it from the Start menu (or Launchpad on a Mac).`], buttons: [] };
-    const first = list.length === 1 ? `Click to open ${clip(list[0].name, 80)}.` : "Which one should I open?";
+    const first = list.length === 1
+      ? ["Open ", d(clip(list[0].name, 80)), "? This starts the program on this computer."]
+      : "Which one should I open? Each button starts that program on this computer. Nothing opens until you click one.";
     return { parts: [first], buttons: list.map((p) => ({ label: `Open ${clip(p.name, 60)}`, act: "open", id: p.id })) };
   }
 
-  const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of Home. I'll take you there and you press it."], buttons: [go("Go to Home", "overview")] };
+  const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of the Home page, and you press it there.", "Open the Home page?"], buttons: [go("Open Home", "overview")] };
   const NAV_LABEL = { overview: "Home", activity: "Activity", quarantine: "Quarantine", startup: "Startup", aegismesh: "AegisMesh", settings: "Settings", engines: "Protection", exceptions: "Exceptions", canaries: "Decoy files", devices: "Computers", look: "Look" };
+
+  /* sprint F5: actions ask first. The only buttons that can do anything: one of these kinds,
+     rebuilt here with a plain sentence of what it does. Anything else is dropped, so text the
+     assistant read (the local AI's answer, program or app names, file names, events) can never
+     become an action. Only a button this code built (kept in `minted`) runs when pressed. */
+  const PANEL_ASKS = Object.freeze(["Set up local AI"]);
+  const SETUP_SAYS = Object.freeze({
+    setup: "Downloads and sets up the local AI (Ollama and an AI model) on this computer.",
+    auto_off: "Stops the local AI from setting itself up when the app opens.",
+    auto_on: "Lets the local AI set itself up when the app opens, starting now.",
+    get_ollama: "Opens Ollama's download page in your web browser.",
+  });
+  const EVENT_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
+  // A system tool's fixed name ("task_manager"), or "app:" and a program name the app listed.
+  const PROGRAM_ID = /^(?:[a-z_]{1,40}|app:[^\u0000-\u001f\u007f]{1,200})$/;
+  const minted = new WeakSet();
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function vetButton(b) {
+    if (b && minted.has(b)) return b;
+    if (!b || typeof b !== "object" || typeof b.label !== "string") return null;
+    const label = clip(b.label, 80);
+    const g = b.go && typeof b.go === "object" ? b.go : null;
+    const a = g && g.activity && typeof g.activity === "object" ? g.activity : null;
+    let out = null;
+    if (!label) return null;
+    if (g && typeof g.page === "string" && PAGES.includes(g.page)) out = { label, go: { page: g.page }, says: `Opens the ${NAV_LABEL[g.page]} page of The Nex.` };
+    else if (a && typeof a.type === "string" && own(TYPE_NOTES, a.type)) out = { label, go: { activity: { type: a.type } }, says: `Opens Activity, showing only ${a.type} events.` };
+    else if (a && typeof a.open === "string" && EVENT_ID.test(a.open)) out = { label, go: { activity: { open: a.open } }, says: "Opens this event in Activity." };
+    else if (!g && b.act === "open" && typeof b.id === "string" && PROGRAM_ID.test(b.id)) out = { label, act: "open", id: b.id, says: "Starts this program on this computer." };
+    else if (!g && typeof b.act === "string" && own(SETUP_SAYS, b.act)) out = { label, act: b.act, says: SETUP_SAYS[b.act] };
+    else if (!g && !b.act && PANEL_ASKS.includes(b.ask)) out = { label, ask: b.ask, says: `Asks Nex: ${b.ask}` };
+    if (!out) return null;
+    minted.add(out);
+    return Object.freeze(out);
+  }
+  const vetButtons = (list) => (Array.isArray(list) ? list : []).slice(0, 8).map(vetButton).filter(Boolean);
   const FALLBACK = { parts: ["I'm not sure what you mean. I can answer:", HELP_LIST], buttons: [] };
   const HELLO = { parts: ["Hi, I'm Nex. Ask me anything: I run right here on your computer, so nothing you type leaves it. I can also tell you how your protection is doing."], buttons: [] };
   const HELP = { parts: ["Hi, I'm Nex. I answer questions about your protection from what the app shows right now, and once the local AI is set up I can chat about anything, right here on this computer. I can't change anything. Try:", HELP_LIST], buttons: [] };
@@ -454,7 +497,8 @@
       switch (intentInfo.intent) {
         case "refuse": return REFUSALS[intentInfo.kind];
         case "empty": return { parts: ["Type a question, or pick one below."], buttons: [] };
-        case "nav": return { parts: [`Opening ${NAV_LABEL[intentInfo.page]}.`], buttons: [go(`Open ${NAV_LABEL[intentInfo.page]}`, intentInfo.page)], autoGo: { page: intentInfo.page } };
+        // sprint F5: actions ask first: a question and a button, never opened by itself.
+        case "nav": return { parts: [`Open the ${NAV_LABEL[intentInfo.page]} page?`], buttons: [go(`Open ${NAV_LABEL[intentInfo.page]}`, intentInfo.page)] };
         case "openapp": return openAnswer(await live("assistant_find_programs", { query: intentInfo.what }), intentInfo.what);
         case "scan": return SCAN;
         case "help": return HELP;
@@ -509,7 +553,22 @@
       if (target && PAGES.includes(target.page) && typeof deps.showPage === "function") return deps.showPage(target.page);
     };
     return {
-      run: runGo,
+      // sprint F5: actions ask first: only a known page or Activity view, checked like a button.
+      run(target) {
+        const b = vetButton({ label: "go", go: target });
+        return b && b.go ? runGo(b.go) : undefined;
+      },
+      /* sprint F5: actions ask first. The one way a button acts: the person pressed a button
+         this panel built. Returns what the panel still has to do, or null for anything else. */
+      press(button) {
+        if (!button || typeof button !== "object" || !minted.has(button)) return null;
+        if (button.go) { runGo(button.go); return { done: true }; }
+        if (button.act === "open") return { opening: callSetup(deps.call, "assistant_open", { id: button.id }) };
+        if (button.act) return { act: button.act };
+        if (button.ask) return { ask: button.ask };
+        return null;
+      },
+      vet: vetButtons,
       status,
       forget() { cached = null; },
       // A new conversation: what was said before is not sent again.
@@ -518,13 +577,16 @@
         const text = sanitizeInput(raw);
         if (!allow()) return { limited: true, text, parts: ["One moment, I can only take 3 messages per second."], buttons: [] };
         const reply = await answer(classify(text), deps.call, ctxFor(text));
-        if (reply.autoGo) runGo(reply.autoGo);
-        return { text, ...reply };
+        // sprint F5: actions ask first: nothing runs here; the local AI's answers never carry buttons.
+        const rest = { ...reply };
+        delete rest.autoGo;
+        return { text, ...rest, buttons: rest.chat ? [] : vetButtons(rest.buttons) };
       },
     };
   }
 
   const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, setupText, makeLimiter, answer, createBrain };
+  Core.vetButton = vetButton; // sprint F5: actions ask first
 
   /* ---------- DOM ---------- */
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -577,6 +639,7 @@
         btn.type = "button";
         btn.className = "nb-action";
         btn.textContent = b.label;
+        if (b.says) btn.title = b.says; // sprint F5: actions ask first: what it does, in plain words
         btn.addEventListener("click", () => onGo(b.go, b));
         row.appendChild(btn);
       }
@@ -641,7 +704,7 @@
 
     const addBot = (reply, extra) => {
       const m = el("div", `nb-msg bot${extra ? ` ${extra}` : ""}`);
-      m.appendChild(renderBody(doc, reply, onGo));
+      m.appendChild(renderBody(doc, { ...reply, buttons: brain.vet(reply.buttons) }, onGo)); // sprint F5: actions ask first
       msgs.appendChild(m);
       msgs.scrollTop = msgs.scrollHeight;
     };
@@ -738,13 +801,8 @@
     };
 
     /* Buttons the person pressed. */
-    const act = async (name, button) => {
+    const act = async (name) => {
       try {
-        if (name === "open") {
-          // Only an id the app itself listed; the app opens nothing else, and nothing while elevated.
-          const said = await callSetup(deps.call, "assistant_open", { id: String((button && button.id) || "") });
-          return addNote(clip(String(said || "Opening it."), 200));
-        }
         if (name === "setup") return await runSetup(false);
         if (name === "auto_off") {
           await callSetup(deps.call, "assistant_set_auto_setup", { on: false });
@@ -762,11 +820,20 @@
         addBot({ parts: ["That didn't work.", ["Reason: ", d(reason(error))]], buttons: [] });
       }
     };
+    // sprint F5: actions ask first: a click on a button this panel built is the only trigger.
     const onGo = (target, button) => {
       try {
-        if (button && button.act) return act(button.act, button);
-        if (button && button.ask) return submit(button.ask);
-        brain.run(target);
+        const next = brain.press(button);
+        if (!next) return;
+        // Opening a program: only an id the app itself listed; nothing while elevated.
+        if (next.opening) {
+          return next.opening.then(
+            (said) => addNote(clip(String(said || "Opening it."), 200)),
+            (error) => addBot({ parts: ["That didn't work.", ["Reason: ", d(reason(error))]], buttons: [] }),
+          );
+        }
+        if (next.act) return act(next.act);
+        if (next.ask) return submit(next.ask);
       } catch (e) { /* a button must never break the panel */ }
     };
     for (const label of CHIPS) {

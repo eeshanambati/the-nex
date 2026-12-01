@@ -487,6 +487,8 @@
   }
   listLoop();
   document.addEventListener("nex-devices", () => { listDelay = POLL_MS; refreshList(true); }); // app.js shows the page
+  // Signed in from the Computers page: show the list soon (the loop slowed down while signed out).
+  if (window.NexAuth && window.NexAuth.onSignedIn) window.NexAuth.onSignedIn(() => { listDelay = POLL_MS; setTimeout(() => refreshList(true), 2000); });
   document.addEventListener("visibilitychange", () => setHidden(document.hidden));
   for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, () => { if (Date.now() - lastActive > 10000) wake(); }, { passive: true });
 })();

@@ -23,6 +23,7 @@
 - 11:19 F10 merged: USB drive check on connect (off by default, look-only, trusted drives need admin; Rust not compiled yet, CI run 133 for 9e432a9 still queued), Node tests 11/11, fmt ok
 - 11:20 F5 merged: assistant buttons ask first and only panel-built, vetted buttons act on a click (no autoGo; ui/bot.js and scripts/test_bot.js only, no Rust; CI for 6ac4d08 not seen yet), Node tests 11/11, fmt ok
 - 11:22 F2 merged: app works without an account (sign-in skippable, no Supabase calls while signed out), reset email sent but the code step labelled not active yet, deletion request whose server function is repo files only (not deployed), calmer sync; ui/, docs/ and scripts/ only, no Rust, no conflicts, Node tests 13/13, fmt ok
+- 11:24 F3 merged: Known threats check shows "Not active yet: no threat list installed" everywhere until a list is installed (shared ui/knownlist.js; small Rust hunks in assistant.rs, menubar.rs, summary.rs not compiled here, CI not seen yet), CI runs every Python self-test and fails on an unlisted #[ignore] test, no conflicts, Node tests 14/14, Python self-tests 5/5, fmt ok
 
 Branch `upgrade/real-antivirus`.
 

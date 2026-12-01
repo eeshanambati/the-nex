@@ -72,6 +72,12 @@ pub struct SessionKey {
 }
 
 impl SessionKey {
+    /// A key derived outside the ratchet, such as the alert link's per-minute keys. `epoch` is
+    /// only a label here (the link uses the minute number).
+    pub fn derived(bytes: [u8; KEY_LEN], epoch: u64) -> Self {
+        Self { bytes, epoch }
+    }
+
     pub fn epoch(&self) -> u64 {
         self.epoch
     }

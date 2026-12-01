@@ -139,6 +139,8 @@ pub fn handle(op: &str, args: &Value) -> Result<Value, String> {
             let req: FormRequest = parse(args)?;
             to_json(&scenario::frame_preview(req.form))
         }
+        other if other.starts_with("link_") => crate::link::handle(other, args)
+            .unwrap_or_else(|| Err(format!("unknown NexWard operation: {other}"))),
         other => Err(format!("unknown NexWard operation: {other}")),
     }
 }

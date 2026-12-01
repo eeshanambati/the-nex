@@ -1,6 +1,6 @@
 [package]
 name = "nexward-core"
-description = "NexWard: silent wearable SOS (tap rhythm, disguised framing, ephemeral crypto, mesh relay). Simulation only."
+description = "NexWard: silent SOS (tap rhythm, signs, ephemeral crypto). Wearable and mesh are simulated; the alert link to a paired computer on the local network is real."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,3 +17,5 @@ chrono.workspace = true
 zeroize.workspace = true
 sha2.workspace = true
 getrandom.workspace = true
+# Desktop notification when a paired computer sends an alert (already used by the-nex-core).
+notify-rust.workspace = true

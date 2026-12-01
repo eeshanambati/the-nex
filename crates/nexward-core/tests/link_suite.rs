@@ -389,6 +389,36 @@ fn cancel_window_and_cooldown() {
 }
 
 #[test]
+fn a_real_sos_is_never_held_back_by_a_test_alert() {
+    let (secret, other_side) = paired();
+    let mut sender = Sender::new(&secret, [10; 8], "A");
+    let mut listener = Listener::new(&other_side, None);
+    // A test alert has started going out (one copy left) when a real emergency happens.
+    sender.queue(true, "test button", T0, 0).unwrap();
+    let (first, kind) = sender.next_datagram(T0);
+    assert_eq!(kind, Kind::Test);
+    assert_eq!(sender.outgoing().unwrap().state, OutState::Sending);
+    let real = sender.queue(false, "sign", T0 + 500, 0).unwrap();
+    assert!(!real.test);
+    // But a second test never pushes a real alert aside.
+    assert!(sender.queue(true, "test button", T0 + 600, 0).is_err());
+    let mut got = Vec::new();
+    if let Received::Alert(alert) = listener.process(&first, T0) {
+        got.push(alert.test);
+    }
+    for tick in 1..6 {
+        let now = T0 + tick * TICK;
+        let (datagram, _) = sender.next_datagram(now);
+        if let Received::Alert(alert) = listener.process(&datagram, now) {
+            got.push(alert.test);
+        }
+    }
+    assert_eq!(got, vec![true, false], "the test, then the real alert");
+    assert_eq!(sender.outgoing().unwrap().state, OutState::Sent);
+    assert!(!sender.outgoing().unwrap().test);
+}
+
+#[test]
 fn place_is_unknown_unless_typed_and_own_broadcasts_are_ignored() {
     let (secret, other_side) = paired();
     let mut sender = Sender::new(&secret, [9; 8], "");
@@ -424,6 +454,10 @@ fn contact_addresses() {
     );
     assert!(link::parse_contact("10.0.0.5:0").is_err());
     assert!(link::parse_contact("sams-laptop").is_err());
+    // The link is IPv4 only, and 0.0.0.0 is nobody.
+    assert!(link::parse_contact("fe80::1").is_err());
+    assert!(link::parse_contact("[::1]:47474").is_err());
+    assert!(link::parse_contact("0.0.0.0").is_err());
 }
 
 fn op(name: &str, request: Value) -> Value {

@@ -385,8 +385,7 @@ fn send(addr: &str, opts: &Options) -> Result<(), String> {
             }
         }
         let (datagram, kind) = sender.next_datagram(now);
-        socket
-            .send_to(&datagram, target)
+        link::send_datagram(&socket, &datagram, target)
             .map_err(|e| format!("send to {target} failed: {e}"))?;
         sent += 1;
         let line = json!({ "event": "datagram_sent", "kind": kind, "bytes": datagram.len() });

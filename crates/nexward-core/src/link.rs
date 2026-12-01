@@ -72,6 +72,8 @@ pub const DATAGRAM_LEN: usize = 1 + NONCE_LEN + PLAINTEXT_LEN + TAG_LEN;
 const LEDGER_CAP: usize = 4096;
 const EVENT_CAP: usize = 256;
 const RECEIVE_BUFFER: usize = 2048;
+/// Windows' "message too long" error code (a datagram bigger than the receive buffer).
+const WSAEMSGSIZE: i32 = 10040;
 
 const NOT_PAIRED: &str = "Pair with your contact's computer first.";
 const NOTHING_TO_CANCEL: &str = "There is no alert waiting to be sent.";
@@ -454,8 +456,9 @@ impl Sender {
         (self.cooldown_until_ms - now_ms).max(0)
     }
 
-    /// Queues one alert that leaves `delay_ms` from now unless cancelled. One at a time; a real
-    /// SOS also starts the cooldown.
+    /// Queues one alert that leaves `delay_ms` from now unless cancelled. One at a time, except
+    /// that a real SOS always replaces a test alert still going out. A real SOS also starts the
+    /// cooldown.
     pub fn queue(
         &mut self,
         test: bool,
@@ -464,7 +467,8 @@ impl Sender {
         delay_ms: i64,
     ) -> Result<Outgoing, String> {
         if let Some(out) = &self.outgoing {
-            if matches!(out.state, OutState::Waiting | OutState::Sending) {
+            let live = matches!(out.state, OutState::Waiting | OutState::Sending);
+            if live && (test || !out.test) {
                 return Err("An alert is already on its way.".into());
             }
         }
@@ -815,11 +819,15 @@ pub fn parse_contact(text: &str) -> Result<String, String> {
     if text.is_empty() {
         return Ok(String::new());
     }
-    if let Ok(ip) = text.parse::<IpAddr>() {
-        return Ok(SocketAddr::new(ip, PORT).to_string());
-    }
-    match text.parse::<SocketAddr>() {
-        Ok(addr) if addr.port() != 0 => Ok(addr.to_string()),
+    let addr = match text.parse::<IpAddr>() {
+        Ok(ip) => Ok(SocketAddr::new(ip, PORT)),
+        Err(_) => text.parse::<SocketAddr>(),
+    };
+    // The link sends and listens over IPv4 only, so an IPv6 address would never work.
+    match addr {
+        Ok(addr) if addr.port() != 0 && addr.is_ipv4() && !addr.ip().is_unspecified() => {
+            Ok(addr.to_string())
+        }
         _ => Err(
             "Type the other computer's IP address, for example 192.168.1.20 (it is in that computer's network settings).".into(),
         ),
@@ -1095,12 +1103,29 @@ fn receive_loop(socket: UdpSocket, stop: Arc<AtomicBool>) {
                     e.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) => {}
+            Err(e) if cfg!(windows) && e.raw_os_error() == Some(WSAEMSGSIZE) => {
+                // Windows reports a datagram too big for the buffer as an error. It is not one
+                // of ours: count it like any other malformed datagram, not as a problem.
+                if let Some(listener) = shared().listener.as_mut() {
+                    listener.stats.malformed += 1;
+                }
+            }
             Err(e) => {
-                // Includes a datagram too big for the buffer (Windows reports that as an error).
                 shared().receive_error = Some(e.to_string());
                 thread::sleep(Duration::from_millis(50));
             }
         }
+    }
+}
+
+/// Sends one datagram. Windows reports a "port unreachable" answer to an earlier datagram (for
+/// example a typed contact address whose computer is not receiving) as an error on the next
+/// send, which then does not leave; one retry keeps the heartbeat and any alert going. Should the
+/// first try have left after all, the receiver refuses the copy as a replay.
+pub fn send_datagram(socket: &UdpSocket, datagram: &[u8], target: SocketAddr) -> io::Result<usize> {
+    match socket.send_to(datagram, target) {
+        Err(e) if e.kind() == io::ErrorKind::ConnectionReset => socket.send_to(datagram, target),
+        other => other,
     }
 }
 
@@ -1124,7 +1149,7 @@ fn send_loop(socket: UdpSocket, stop: Arc<AtomicBool>, interval: Duration) {
         let mut delivered = 0usize;
         let mut error = None;
         for target in &targets {
-            match socket.send_to(&datagram, target) {
+            match send_datagram(&socket, &datagram, *target) {
                 Ok(_) => delivered += 1,
                 Err(e) => error = Some(format!("{target}: {e}")),
             }

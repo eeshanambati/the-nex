@@ -123,9 +123,12 @@ and when something is not in them, say you don't see it there instead of guessin
 look inside files or folders, or see what is inside an app's windows.";
 
 /// What the model knows about The Nex itself, so it can explain the app.
+// sprint F3: honest known-threats labels (Known malware is not active yet without a list).
 const APP_FACTS: &str = "\
 About The Nex: it protects this computer with five checks, each switched on or off in Settings, \
-Protection. Known malware compares files with a list of known malware. Trick zip files spots zip \
+Protection. Known malware (shown as the Known threats check) compares files with a list of known \
+malware; while no threat list is installed it is not active yet (no threat list installed), because \
+it has nothing to compare with, and it does not count as on. Trick zip files spots zip \
 files built to fill up the disk. New programs lets an AI on this computer score programs from \
 unknown makers. Dangerous commands stops built-in tools such as PowerShell when they are started \
 the way attacks use them. Ransomware decoys are hidden files that raise the alarm when something \
@@ -304,8 +307,10 @@ fn protection_line() -> String {
     let (threats, held) = (state.threats_detected, state.quarantined);
     let first = format!("Protection right now: background service {service}, {on} of 5 checks on");
     let second = format!(", {mode}, {threats} threats so far, {held} files in quarantine.");
+    // sprint F3: honest known-threats labels
     let list = if no_list {
-        " Known malware has no list of known malware installed, so it checks nothing."
+        " The Known threats check is not active yet: no threat list installed, so it has nothing \
+         to compare with and checks nothing."
     } else {
         ""
     };

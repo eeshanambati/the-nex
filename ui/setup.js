@@ -3,9 +3,10 @@
 // It never says "all set" unless the service is running now: a stopped or stale service means
 // nothing is being checked, and what only the service can report is shown as unknown.
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.NexSetup = factory();
-})(typeof self !== "undefined" ? self : this, function () {
+  // sprint F3: honest known-threats labels (one shared description of the list, ui/knownlist.js)
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./knownlist.js"));
+  else root.NexSetup = factory(root.NexKnownList);
+})(typeof self !== "undefined" ? self : this, function (KnownList) {
   "use strict";
 
   const UPDATE_NOTE = "After The Nex is updated, macOS may ask for this again: switch it off and on once more.";
@@ -55,7 +56,7 @@
     // A switch that is missing (or a list, or {}) is unknown, never "on".
     const toggles = d.toggles && typeof d.toggles === "object"
       && ENGINES.every(([key]) => typeof d.toggles[key] === "boolean") ? d.toggles : null;
-    const listLoaded = Boolean(d.known_bad && d.known_bad.loaded);
+    const listLoaded = KnownList.describe(d).active; // sprint F3: honest known-threats labels
     const off = toggles ? ENGINES.filter(([key]) => toggles[key] === false && (key !== "known_bad_enabled" || listLoaded)).map(([, name]) => name) : [];
 
     const protection = { id: "protection", title: "Protection is on" };
@@ -80,13 +81,14 @@
     }
     rows.push(protection);
 
-    const list = d.known_bad && d.known_bad.loaded ? d.known_bad : null;
+    // sprint F3: honest known-threats labels. Shown, never counted: with no list it is "Not active yet".
+    const list = KnownList.describe(d);
     rows.push({
-      id: "list", title: "Known threats check", state: "info", tone: list ? "green" : "gray",
-      pill: list ? "Loaded" : "Not available yet",
-      text: list
-        ? `${Number(list.entries).toLocaleString("en-US")} known threats are checked by fingerprint.`
-        : "No list is loaded. None ships yet, so that is expected and the other checks work without it; a list you installed that stays missing was refused (damaged or unreadable), and the log says why.",
+      id: "list", title: "Known threats check", state: "info", tone: list.active ? "green" : "gray",
+      pill: list.active ? "Active" : "Not active yet",
+      text: list.active
+        ? `${list.entries.toLocaleString("en-US")} known threats are checked by fingerprint${list.date ? ` (list of ${list.date})` : ""}.`
+        : `${list.label}. ${list.reason} ${list.todo} None ships yet, so this is expected; a list you installed that stays missing was refused (damaged or unreadable), and the log says why.`,
     });
 
     const canaries = Array.isArray(d.canaries) ? d.canaries.length : 0;

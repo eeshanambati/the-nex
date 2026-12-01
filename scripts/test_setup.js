@@ -19,8 +19,19 @@ let m = S.checklist(good());
 assert.deepStrictEqual(states(m), { service: "ok", disk: "ok", protection: "ok", list: "info", decoys: "ok" });
 assert.deepStrictEqual([m.done, m.total, m.allSet], [4, 4, true]);
 assert.match(row(m, "list").text, /None ships yet.*refused/);
-assert.strictEqual(row(m, "list").pill, "Not available yet");
-assert.ok(S.checklist({ ...good(), known_bad: { loaded: true, entries: 1200 } }).rows.find((r) => r.id === "list").text.includes("1,200"));
+// sprint F3: honest known-threats labels. No list: "Not active yet", with the reason and what to do.
+assert.strictEqual(row(m, "list").pill, "Not active yet");
+assert.strictEqual(row(m, "list").tone, "gray");
+assert.match(row(m, "list").text, /^Not active yet: no threat list installed\. The Nex has no list of known threats yet, so this check has nothing to compare with\. Install a signed threat list/);
+{
+  const loaded = S.checklist({ ...good(), known_bad: { loaded: true, entries: 1200, created: "2026-11-24T00:00:00+00:00" } }).rows.find((r) => r.id === "list");
+  assert.ok(loaded.text.includes("1,200") && loaded.text.includes("2026-11-24"), loaded.text);
+  assert.deepStrictEqual([loaded.pill, loaded.tone], ["Active", "green"]);
+  // "loaded" with no entries, or a malformed list block, is still not active.
+  for (const kb of [{ loaded: true, entries: 0 }, { loaded: "yes", entries: 5 }, { loaded: true, entries: "5" }, null, [], "x"]) {
+    assert.strictEqual(S.checklist({ ...good(), known_bad: kb }).rows.find((r) => r.id === "list").pill, "Not active yet", JSON.stringify(kb));
+  }
+}
 
 // Windows has no Full Disk Access row and nothing counts it.
 m = S.checklist({ ...good(), platform: "windows", full_disk_access: null });

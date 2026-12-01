@@ -512,12 +512,17 @@ function buildEngineTiles() {
   }));
 }
 
+// sprint F3: honest known-threats labels. "Not active yet: no threat list installed" until the
+// service reports a list; then "Active: N known threats, list of DATE" (ui/knownlist.js).
+function knownListLabel(d) {
+  return window.NexKnownList ? window.NexKnownList.describe(d).label : "Not active yet: no threat list installed";
+}
+
 function engineStateText(engine, d) {
   const t = d.thresholds || {};
-  const kb = d.known_bad || {};
   const decoys = (d.canaries || []).length;
   return {
-    known_bad: kb.loaded ? `${count(kb.entries)} known files` : "No list installed yet",
+    known_bad: knownListLabel(d), // sprint F3: honest known-threats labels
     zip_bomb: `Flags more than ${t.max_ratio}:1`,
     bin_ai: d.model_loaded ? "AI model loaded" : "Basic checks only",
     process_guard: `${count(d.processes_watched)} programs watched`,
@@ -529,9 +534,8 @@ function engineStateText(engine, d) {
     (with no list it checks nothing, whatever its switch says). */
 function workingChecks(d) {
   const t = d.toggles || {};
-  const kb = d.known_bad || {};
   const others = ["zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
-  return others + (t.known_bad_enabled && kb.loaded ? 1 : 0);
+  return others + (window.NexKnownList ? (window.NexKnownList.working(d) ? 1 : 0) : 0); // sprint F3: honest known-threats labels
 }
 
 /** Home's dial, tile captions and decoy count, from the same dashboard state as the rest. */
@@ -585,11 +589,22 @@ function buildEngineRows() {
         el("h3", { text: title }),
         el("p", { className: "muted", text: description }),
         el("p", { className: "muted small", text: `Technical name: ${technical}` }),
+        el("p", { className: "small", attrs: { "data-engine-note": engine } }), // sprint F3: honest known-threats labels
         el("details", { className: "more" }, [el("summary", { text: "Technical details" }), thresholds]),
       ]),
       el("button", { className: "switch", attrs: { role: "switch", "aria-checked": "false", "data-engine": engine, "aria-label": title } }),
     ]));
   }
+}
+
+// sprint F3: honest known-threats labels. The Protection page card says plainly whether the
+// Known threats check works, why not, and what to do.
+function renderKnownListNote(d) {
+  const note = document.querySelector('[data-engine-note="known_bad"]');
+  if (!note || !window.NexKnownList) return;
+  const list = window.NexKnownList.describe(d);
+  note.textContent = list.active ? `${list.label}.` : `${list.label}. ${list.reason} ${list.todo}`;
+  note.className = list.active ? "small" : "small muted";
 }
 
 function fillThresholds(engine, values) {
@@ -655,7 +670,8 @@ function renderDashboard(d) {
   const kb = d.known_bad || {};
   renderToggles(d.toggles, true);
 
-  fillThresholds("known_bad", kb.loaded ? [`${count(kb.entries)} hashes`, `list of ${String(kb.created).slice(0, 10)}`] : ["no list installed"]);
+  fillThresholds("known_bad", kb.loaded ? [`${count(kb.entries)} hashes`, `list of ${String(kb.created).slice(0, 10)}`] : ["not active yet", "no threat list installed"]);
+  renderKnownListNote(d); // sprint F3: honest known-threats labels
   fillThresholds("zip_bomb", [
     `ratio > ${t.max_ratio}:1 above ${t.min_ratio_check_mb} MB`,
     `size ≤ ${t.max_uncompressed_gb} GB`,
@@ -711,7 +727,7 @@ function protectionItems(d) {
   return [
     { ok: d.daemon.online, text: "The background service is off", goto: "settings" },
     { ok: on === 5, text: `${on} of 5 protections are on`, goto: "engines" },
-    ...(t.known_bad_enabled ? [{ ok: Boolean(d.known_bad && d.known_bad.loaded), text: "Known threats check: no list of known malware installed", goto: "engines" }] : []),
+    ...(t.known_bad_enabled ? [{ ok: Boolean(window.NexKnownList && window.NexKnownList.describe(d).active), text: "Known threats check: not active yet (no threat list installed)", goto: "engines", focus: "known_bad" }] : []), // sprint F3: honest known-threats labels
     { ok: Boolean(d.model_loaded), text: "New program check (AI): its model is not loaded", goto: "engines", focus: "bin_ai" },
     { ok: decoys > 0 && d.canaries_intact === decoys, text: `${d.canaries_intact} of ${decoys} decoy files in place`, goto: "canaries" },
     { ok: !d.dry_run, text: "Look-only mode is on: nothing is stopped", goto: "engines" },

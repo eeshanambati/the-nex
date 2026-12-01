@@ -44,7 +44,7 @@
     if (Number.isFinite(r.size)) facts.push(["Size", size(r.size)]);
     if (r.verdict !== "refused") {
       facts.push(["Checks run", checks.length ? checks.map((c) => CHECK_NAMES[c] || c).join(", ") : "none"]);
-      if (!checks.includes("list")) facts.push(["Known threats check", "no list installed, so it was not used"]);
+      if (!checks.includes("list")) facts.push(["Known threats check", "not active yet: no threat list installed, so it was not used"]); // sprint F3: honest known-threats labels
     }
     return { name: String(r.name || "file"), tone, pill, lines, facts, sha256: typeof r.sha256 === "string" ? r.sha256 : "" };
   }

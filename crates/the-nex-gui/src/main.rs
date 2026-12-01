@@ -523,6 +523,8 @@ fn count_threats(mut reader: impl BufRead, day_starts: &[i64]) -> io::Result<Thr
         if event.severity == Severity::Low
             || day == 0
             || summary::is_scan_summary(&event.threat_type)
+            // sprint F14: startup change alerts are reports, not threats
+            || event.threat_type == the_nex_core::startup_watch::EVENT_TYPE
         {
             continue;
         }
@@ -1509,6 +1511,8 @@ mod tests {
         log += &line(starts[0], "ZIP_BOMB", Severity::High);
         log += &line(starts[1] - 1, "ZIP_BOMB", Severity::Critical);
         log += &line(starts[1], "LOTL_SCRIPT", Severity::Critical);
+        // sprint F14: startup change alerts are reports, not threats
+        log += &line(starts[6] + 8, "STARTUP_ADDED", Severity::Medium);
         log += "not json\n{\"id\":\n";
         let chart = count_threats(log.as_bytes(), &starts).unwrap();
         let counts = |c, h, o| DayCounts {
@@ -1522,6 +1526,7 @@ mod tests {
         assert_eq!(chart.by_type["KNOWN_MALWARE"], 3000);
         assert_eq!(chart.by_type["ZIP_BOMB"], 2);
         assert_eq!(chart.by_type["LOTL_SCRIPT"], 1);
+        assert!(!chart.by_type.contains_key("STARTUP_ADDED"));
         assert_eq!(chart.by_type.values().sum::<u64>(), 3003);
     }
 }

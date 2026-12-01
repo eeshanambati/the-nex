@@ -134,7 +134,8 @@ are moved to Quarantine, where only the person can restore or delete them. Activ
 everything The Nex noticed. Quick Scan checks Downloads and the Desktop; Full Scan looks at the \
 whole computer and only reports. \
 Startup change alerts (an extra check, off until turned on) report when something new starts by \
-itself and never remove anything.";
+itself (for now, places set for the whole computer, not your own account's) and never remove \
+anything.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Suggestion {

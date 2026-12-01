@@ -251,7 +251,8 @@ pub fn record_event(cfg: &AppConfig, event: ThreatEvent) {
         event.action_taken,
         event.details
     );
-    if event.severity == Severity::Low {
+    // sprint F14: startup change alerts are reports, not threats
+    if event.severity == Severity::Low || event.threat_type == crate::startup_watch::EVENT_TYPE {
         logger::info(summary);
     } else {
         THREAT_EVENTS.fetch_add(1, Ordering::Relaxed);

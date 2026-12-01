@@ -18,7 +18,8 @@ assert.match(L.describe(null).note, /Could not look/);
 // Clean: nothing mentions the file.
 const clean = L.describe({ ready: true, entries: [] });
 assert.deepStrictEqual(clean.lines, []);
-assert.match(clean.note, /Nothing that starts by itself/);
+assert.match(clean.note, /Nothing in the startup places/);
+assert.match(clean.note, /not checked yet/);
 
 // Bad example: one leftover, shown in plain words, "turn off" honestly not active yet.
 const one = L.describe({ ready: true, entries: [{ name: "Updater", place: "a Run entry in the registry", command: "C:\\Users\\Kid\\upd.exe --silent", location: "HKCU\\...\\Run" }] });
@@ -31,7 +32,7 @@ assert.match(one.note, /Nothing was changed/);
 const odd = L.describe({ ready: true, entries: [null, 3, "x", { name: null, place: "p", command: "c", location: "l" }] });
 assert.strictEqual(odd.lines.length, 1);
 assert.ok(!odd.lines[0].includes("undefined") && odd.lines[0].startsWith("Unnamed"));
-assert.match(L.describe({ ready: true, entries: "nope" }).note, /Nothing that starts by itself/);
+assert.match(L.describe({ ready: true, entries: "nope" }).note, /Nothing in the startup places/);
 
 // Huge: bounded list and bounded text.
 const many = Array.from({ length: 5000 }, (_, i) => ({ name: `n${i}`, place: "p", command: "x".repeat(100000), location: "l" }));

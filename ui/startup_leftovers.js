@@ -11,7 +11,7 @@
   const MAX_TEXT = 300;
   const TITLE = "Set to start by itself";
   const NOT_READY = "Turn on Startup change alerts in Settings to see whether this file was also set to start by itself.";
-  const NONE = "Nothing that starts by itself mentions where this file was.";
+  const NONE = "Nothing in the startup places The Nex watches mentions where this file was. Your own account's Run key, Startup folder and launch agents are not checked yet, so look there too.";
   const FOUND = "These may try to start the file again. Nothing was changed. Turning them off from here is not active yet: you can switch them off yourself in your system's startup settings.";
   const FAILED = "Could not look for startup leftovers right now.";
 

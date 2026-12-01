@@ -477,7 +477,7 @@ const ENGINE_NAMES = [
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
   // sprint F14: startup change alerts (an extra, report-only check: not one of the five counted on Home)
-  ["startup_watch", "Startup change alerts", "Every few minutes, looks at what starts by itself and tells you when something new appears. Off until you turn it on. It never removes or turns off anything.", "startup persistence watch (startup_watch)"],
+  ["startup_watch", "Startup change alerts", "Every few minutes, looks at what is set to start by itself for the whole computer and tells you when something new appears. Your own account's startup places are not watched yet. Off until you turn it on. It never removes or turns off anything.", "startup persistence watch (startup_watch)"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */
@@ -670,6 +670,7 @@ function renderDashboard(d) {
   fillThresholds("bin_ai", [`malicious ≥ ${t.ai_threshold}`, d.model_loaded ? "onnx" : "heuristic"]);
   fillThresholds("process_guard", [`${count(d.processes_watched)} watched`, `${count(d.processes_inspected)} inspected`]);
   fillThresholds("canary", [`${d.canaries_intact}/${d.canaries.length} intact`, "2s self-write cooldown"]);
+  fillThresholds("startup_watch", ["every 5 minutes", "report only"]); // sprint F14
 
   facts($("model-facts"), [
     ["Model file", d.model_path],

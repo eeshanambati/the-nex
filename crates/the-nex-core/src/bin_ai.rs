@@ -17,7 +17,7 @@ use serde::Serialize;
 use sha2::Digest;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -823,7 +823,26 @@ fn is_library(path: &Path) -> bool {
         return false;
     };
     let mut head = Vec::new();
-    file.take(4096).read_to_end(&mut head).is_ok() && library_header(&head)
+    if (&file).take(4096).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    // A universal Mac file: the first slice's own header says what it is.
+    if head.starts_with(&[0xca, 0xfe, 0xba, 0xbe]) {
+        let Some(at) = be_u32(&head, 16) else {
+            return false;
+        };
+        let mut slice = Vec::new();
+        let found = (&file).seek(SeekFrom::Start(u64::from(at)));
+        return found.is_ok()
+            && (&file).take(16).read_to_end(&mut slice).is_ok()
+            && library_header(&slice);
+    }
+    library_header(&head)
+}
+
+fn be_u32(head: &[u8], at: usize) -> Option<u32> {
+    let b = head.get(at..at.checked_add(4)?)?;
+    Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 fn library_header(head: &[u8]) -> bool {
@@ -1281,6 +1300,22 @@ mod module_tests {
         assert!(is_native_module(Path::new("build/Release/addon.NODE")));
         assert!(!is_native_module(Path::new("setup.exe")));
         assert!(!is_native_module(Path::new("pyd")));
+    }
+
+    #[test]
+    fn a_universal_mac_library_is_a_library() {
+        let mut fat = vec![0u8; 4096 + 32];
+        fat[..4].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbe]);
+        fat[16..20].copy_from_slice(&4096u32.to_be_bytes());
+        fat[4096..4100].copy_from_slice(&0xfeed_facf_u32.to_le_bytes());
+        fat[4096 + 12] = 8; // a bundle
+        let path = std::env::temp_dir().join(format!("thenex-fat-{}.node", std::process::id()));
+        fs::write(&path, &fat).unwrap();
+        assert!(is_library(&path));
+        fat[4096 + 12] = 2; // an executable
+        fs::write(&path, &fat).unwrap();
+        assert!(!is_library(&path));
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

@@ -154,9 +154,12 @@ const WINDOWS_TOO_BROAD: &[(&[&str], bool)] = &[
     (&["users", "*"], false),
     (&["users", "*", "desktop"], false),
     (&["users", "*", "documents"], false),
-    (&["users", "*", "onedrive*"], false),
-    (&["users", "*", "onedrive*", "desktop"], false),
-    (&["users", "*", "onedrive*", "documents"], false),
+    (&["users", "*", "onedrive"], false),
+    (&["users", "*", "onedrive", "desktop"], false),
+    (&["users", "*", "onedrive", "documents"], false),
+    (&["users", "*", "onedrive - *"], false),
+    (&["users", "*", "onedrive - *", "desktop"], false),
+    (&["users", "*", "onedrive - *", "documents"], false),
     (&["users", "*", "downloads"], true),
     (&["users", "*", "appdata"], true),
     (&["users", "public"], true),
@@ -180,7 +183,7 @@ const MAC_TOO_BROAD: &[(&[&str], bool)] = &[
 
 const OTHER_DISK: &str = "A folder on a removable, network or other disk cannot be trusted.";
 
-/// One name in a place pattern: "*" is any name, and "onedrive*" any name starting so.
+/// One name in a place pattern: "*" is any name, and "onedrive - *" any name starting so.
 fn name_matches(want: &str, part: &str) -> bool {
     match want.strip_suffix('*') {
         Some(start) => part.starts_with(start),
@@ -619,6 +622,7 @@ pub(crate) mod tests {
             r"c:\users\ann\desktop\jarvis",
             r"c:\users\ann\documents\code\app",
             r"c:\users\ann\onedrive - contoso\documents\app",
+            r"c:\users\ann\onedrivesync",
             r"d:\projects",
             r"c:\dev\jarvis",
         ] {

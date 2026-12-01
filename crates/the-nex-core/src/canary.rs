@@ -1,6 +1,7 @@
 use crate::config::{AppConfig, Engine};
 use crate::logger;
 use crate::platform;
+use crate::process_guard;
 use crate::quarantine::{self, Severity, ThreatEvent};
 use crate::status::{CanaryStatus, Telemetry};
 use std::collections::{HashMap, HashSet};
@@ -542,7 +543,7 @@ impl CanaryManager {
         } else if !may_terminate(suspect.exe.as_deref(), platform::is_trusted_binary) {
             "ALERT_ONLY: the busiest writer is a properly signed app, so it was not stopped"
                 .to_string()
-        } else if crate::process_guard::is_work_process(&self.cfg, &mut sys, suspect.pid) {
+        } else if process_guard::is_own_program_in_work(&self.cfg, &mut sys, suspect.pid) {
             format!("ALERT_ONLY: {}", crate::ai_policy::IN_WORK_FOLDER)
         } else if self.cfg.is_dry_run() {
             "DRY_RUN: would terminate process".to_string()

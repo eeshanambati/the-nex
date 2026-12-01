@@ -26,7 +26,7 @@ antivirus: keep that switched on.
 | Compressed file check | Spots zip files (and zip-based ones such as .jar or .docx) built to fill up the computer, before anything opens them. |
 | New program check (AI) | An AI on this computer gives programs from unknown makers a risk score. |
 | Sneaky command guard | Stops built-in tools such as PowerShell when they are started the way attacks use them. |
-| Ransomware tripwire | Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app is only reported). |
+| Ransomware tripwire | Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported). |
 
 Each can be switched off on its own in Settings > Protection.
 
@@ -36,14 +36,21 @@ Trust your project folders: Settings > Exceptions > **Trusted work folders**. Fr
 opened as administrator: `"C:\ProgramData\TheNex\the-nex.exe" --trust-folder <folder>` on
 Windows, `sudo /Applications/TheNex.app/Contents/MacOS/the-nex --trust-folder <folder>` on a Mac.
 The Nex still checks them and tells you what it finds, but it never stops, moves or deletes
-anything in them, or any program that runs from them: a program kept there, or a script there
-that Python, Node or PowerShell runs by its full path. Only folders can be trusted, one project
-at a time. A whole drive, your home folder, Desktop, Documents or OneDrive themselves, anything
-inside Downloads, AppData or ~/Library, program, system and temporary folders, and USB, network
-or other disks cannot be trusted.
+anything in them, or any program that runs from them: a program of yours kept there, or a script
+there that a properly installed (signed) Python, Node, PowerShell or shell runs by its full path.
+Packages and environments inside the project (`node_modules`, `site-packages`, `.venv`, `venv`,
+`env`, `vendor`) are not your own code and are not trusted. The ransomware tripwire spares only a
+program of yours kept there, not a script. Only folders can be trusted, one project at a time. A
+whole drive, your home folder, Desktop, Documents or OneDrive themselves, anything inside
+Downloads, AppData or ~/Library, program, system and temporary folders, USB sticks, CDs, network
+drives and other Mac disks cannot be trusted (an external disk that Windows reports as a fixed disk
+is not recognised as removable).
 
-- Start your app with the script's full path (`python C:\code\jarvis\main.py`), not
-  `python main.py`.
+- Start your app with the script's full path, drive letter included
+  (`python C:\code\jarvis\main.py`), not `python main.py`. Python from uv, pyenv or conda is
+  usually not signed, so a script it runs is not trusted that way.
+- `PYTHONPATH` or `NODE_PATH` entries outside your work folders, and `NODE_OPTIONS` that load a
+  module (`--require`, `--import`), switch the trust off for that program.
 - On Windows, a command your app starts is judged on its own. Put PowerShell commands in a `.ps1`
   file in the project and run them with `powershell -NoProfile -File <full path>`, or start
   PowerShell without a visible window using the `CREATE_NO_WINDOW` flag instead of
@@ -82,7 +89,9 @@ or other disks cannot be trusted.
 - It is not signed with a paid code-signing certificate, so Windows SmartScreen, macOS
   Gatekeeper and school or work security tools may warn about it or block it.
 - It cannot update itself. New versions are on the Releases page.
-- Anything in a trusted work folder is only reported, even if it turns out to be harmful.
+- Anything in a trusted work folder is only reported, even if it turns out to be harmful. That
+  includes your project's own tools told to run other code (a framework's shell, a test runner
+  told to load a module).
 - The ransomware tripwire stops the program writing the most at that moment, which may not be the
   one that touched the decoys. That is why it waits until two decoy files change.
 

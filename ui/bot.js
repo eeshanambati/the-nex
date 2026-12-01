@@ -70,6 +70,7 @@
     const t = String(action || "");
     if (t.startsWith("DRY_RUN")) return "Look-only mode (nothing moved)";
     if (t.includes("QUARANTINE_FAILED") || t === "TERMINATE_FAILED") return "Failed";
+    if (t.includes("NOT_QUARANTINED")) return "Stopped, file left in place";
     if (t.startsWith("TERMINATED") && t.includes("QUARANTINED")) return "Stopped and quarantined";
     if (t.startsWith("QUARANTINED")) return "Quarantined";
     if (t.startsWith("TERMINATED")) return "Stopped";

@@ -318,7 +318,7 @@ Three lenses: security, compile and correctness, and "does it protect a develope
 | Two decoys changed within 2 s counted as one, so a stop could wait up to 30 s | Fixed: only the decoy just rewritten is ignored |
 | On macOS a process running since start-up could `exec` into a new dangerous command and be spared | Fixed: spared only while it is still the program it was at start-up |
 | A momentary read error left look-only mode on until a setting changed | Fixed: the file is read again every second until it can be |
-| A folder on a removable, network or disk-image volume was trusted by its mount name | Fixed: refused on macOS (`/Volumes/...`) and on Windows removable, CD and network drives. Limit: a USB disk that calls itself a fixed disk is not recognised |
+| A folder on a removable, network or disk-image volume was trusted by its mount name | Fixed: refused on macOS (`/Volumes/...`) and on Windows removable, CD and network drives. Limit: most external USB disks and mounted VHD images report themselves as fixed disks and are not recognised |
 | Business OneDrive (`OneDrive - <Org>`) and its Desktop and Documents could be trusted whole | Fixed |
 | The Mac's Public folder (with its Drop Box anyone can write to) could be trusted | Fixed |
 | Python `-X utf8`, `-W ignore`, `node -r x`: an option's value was taken as the script (compile lens) | Fixed with the strict parser: such a line is not trusted by script (it may still be trusted by its program file) |
@@ -360,3 +360,30 @@ Two lenses: plain names everywhere, and is the README true.
 | README left out: programs already running are only reported, nothing is blocked before it runs, Full Disk Access on a Mac, full command paths, which folders cannot be trusted | Fixed |
 | Purge kept only a folder named exactly `Quarantine` | Fixed: every `Quarantine*` folder with files is kept |
 | Kept on purpose: event-type labels in the Activity list ("Dangerous command", "Trick zip file") | They name what happened, not a check |
+
+## Phase 4: build, acceptance and the final critic
+
+CI (GitHub, the only compiler here), commit 3a40286: Windows passed everything (format, compile,
+every test, every live check, the installer build and the install/uninstall test on the runner,
+including the first-install Look-only check). Commit 9c462aa: format and compile passed; one new
+unit test (it read a temporary file's identity, which Windows does not report) and live check 14
+(it looked for the old "known-malware list" wording) failed and were fixed in ac925a8. Live check
+15, the stand-in developer project in a trusted work folder, passed on Windows. macOS did not run
+on any of these commits: GitHub had no macOS runner ("not acquired by Runner ... capacity").
+
+### What the independent final critic found, and what was done
+
+| Finding | Done |
+|---|---|
+| Blocker: a program was taken for an interpreter by its file's name, so `%LOCALAPPDATA%\x\python.exe` given a work-folder file counted as work | Fixed: the script route needs an interpreter the system vouches for by place or signature (`platform::is_trusted_binary`), as the startup check already did |
+| On Windows `\Users\...\main.py` (no drive letter) was checked on C: but run on the interpreter's drive | Fixed: a drive letter is required |
+| A program file in a work folder was trusted whatever it was told: a venv's python with `-c`, `electron.exe` in `node_modules`, a test runner told to load a module | Partly fixed: interpreters are never trusted by place, and nothing in `node_modules`, `site-packages`, `.venv`, `venv`, `env` or `vendor` is trusted. Not fixed, stated in the README: the project's own scripts told to run other code (a framework's shell, a test runner's options after the script) |
+| The environment is read when a process is judged, and a process can change it before then | Limit stated. The tripwire, the last line against ransomware, now spares only a program file of the owner's own in a work folder, never a script's interpreter |
+| A file left in place was shown as "moved to quarantine" | Fixed: its own words in notifications, the app and the help assistant |
+| macOS exec: the fix covered only the command guard, and only a change of program | Fixed: the AI's "already running" and the copies `kill_all_with_exe` spares use it too, and the start-time command line must also be the same |
+| Any `PYTHONPATH` or `NODE_OPTIONS` voided the trust | Fixed: only search paths outside the work folders, and `NODE_OPTIONS` that load a module |
+| USB wording overstated what is refused | Fixed in the README, the app and this log |
+| A universal (fat) Mac `.node` was not seen as a library | Fixed: the first slice's header is read |
+| Not fixed, stated here: a DLL named `.pyd` can be run with `rundll32`, which the command guard does not judge; such a file is reported, not moved | |
+| `onedrive*` also refused a project folder such as `OneDriveSync` | Fixed: `onedrive` and `onedrive - *` only |
+| Home card said "Stopped" for findings that were only reported | Fixed: it says "Threats" |

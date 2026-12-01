@@ -173,9 +173,9 @@
               <span class="stat-sub">files and programs looked at</span>
             </button>
             <button class="stat" type="button" data-tone="alert" data-goto="activity" title="Open the activity list">
-              <span class="card-label" id="stat-threats-label">Stopped</span>
+              <span class="card-label" id="stat-threats-label">Threats</span>
               <b class="stat-num" id="stat-threats">0</b>
-              <span class="stat-sub" id="stat-threats-sub">threats found and dealt with</span>
+              <span class="stat-sub" id="stat-threats-sub">found so far</span>
             </button>
             <button class="stat" type="button" data-goto="quarantine" title="Open quarantine">
               <span class="card-label">Held</span>
@@ -396,7 +396,7 @@
         <section class="page" id="page-exceptions">
           <div class="panel" id="work-panel">
             <div class="panel-head"><h2>Trusted work folders</h2></div>
-            <p class="muted">Your own project folders. The Nex still checks them and tells you what it finds, but it never stops, moves or deletes anything in them, or any program that runs from them: a program kept there, or a script there that Python, Node or PowerShell runs by its full path. Trust one project at a time: a whole drive, your home folder, Downloads, Desktop or Documents themselves, and a USB or network drive cannot be trusted.</p>
+            <p class="muted">Your own project folders. The Nex still checks them and tells you what it finds, but it never stops, moves or deletes anything in them, or any program that runs from them: a program kept there, or a script there that Python, Node or PowerShell runs by its full path. Trust one project at a time: a whole drive, your home folder, Downloads, Desktop or Documents themselves, and a USB stick, CD or network drive cannot be trusted.</p>
             <label class="field-label" for="work-path">Drop a project folder on this page, or paste its full path</label>
             <form class="input-row" id="work-form">
               <input class="text-input" id="work-path" type="text" maxlength="1200" autocomplete="off" autocapitalize="off" spellcheck="false">

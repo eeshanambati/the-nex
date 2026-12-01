@@ -350,6 +350,7 @@ function actionLabel(action) {
   const text = String(action || "");
   if (text.startsWith("DRY_RUN")) return "Look-only (nothing done)";
   if (text.includes("QUARANTINE_FAILED") || text === "TERMINATE_FAILED") return "Failed";
+  if (text.includes("NOT_QUARANTINED")) return "Stopped, file kept";
   if (text.startsWith("TERMINATED") && text.includes("QUARANTINED")) return "Stopped and held";
   if (text.startsWith("QUARANTINED")) return "Held";
   if (text.startsWith("TERMINATED")) return "Stopped";
@@ -471,7 +472,7 @@ const ENGINE_NAMES = [
   ["zip_bomb", "Compressed file check", "Spots zip files (and zip-based ones such as .jar or .docx) built to fill up the computer, before anything opens them.", "zip-bomb check (zip_bomb)"],
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
-  ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app is only reported).", "canary files (canary)"],
+  ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
 ];
 
 function buildEngineRows() {
@@ -538,8 +539,8 @@ function renderDashboard(d) {
   setCount($("stat-scanned"), d.scanned);
   setCount($("stat-threats"), d.threats_detected);
   // In dry run nothing is stopped: say what actually happened.
-  $("stat-threats-label").textContent = d.dry_run ? "Found" : "Stopped";
-  $("stat-threats-sub").textContent = d.dry_run ? "threats found; look-only mode stopped none" : "threats found and dealt with";
+  $("stat-threats-label").textContent = "Threats";
+  $("stat-threats-sub").textContent = d.dry_run ? "found; look-only mode stopped none" : "found so far";
   setCount($("stat-quarantined"), d.quarantined);
   renderProtection(d);
   if (window.NexSetup) window.NexSetup.render(d);

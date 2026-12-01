@@ -188,6 +188,9 @@ pub fn plain_threat(threat_type: &str) -> &str {
 
 /// What was done, in plain words; the log keeps the code.
 pub fn plain_action(action: &str) -> String {
+    if action.contains("NOT_QUARANTINED") {
+        return "Stopped; file left in place (a trusted project uses it)".to_string();
+    }
     if let Some(rest) = action.strip_prefix("DRY_RUN:") {
         return format!("Look-only mode, nothing done: {}", rest.trim());
     }
@@ -1365,6 +1368,8 @@ mod plain_words_tests {
         let both = plain_action("TERMINATED 1 process(es); QUARANTINED id=x");
         assert_eq!(both, "Stopped and moved to quarantine");
         assert_eq!(plain_action("QUARANTINED id=x"), "Moved to quarantine");
+        let kept = plain_action("TERMINATED 1 process(es); NOT_QUARANTINED: x");
+        assert_eq!(kept, "Stopped; file left in place (a trusted project uses it)");
         assert_eq!(plain_action("ALERT_ONLY: why"), "Reported only: why");
         assert_eq!(plain_action("QUARANTINE_FAILED: x"), "QUARANTINE_FAILED: x");
     }

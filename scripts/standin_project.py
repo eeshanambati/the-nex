@@ -79,6 +79,9 @@ def create(folder: Path) -> Path:
     (project / "jarvis_standin" / "skills" / "automation.ps1").write_text(
         "Write-Output 'stand-in automation step'\n", encoding="utf-8"
     )
+    (project / "jarvis_standin" / "skills" / "decode.sh").write_text(
+        "echo aGk= | base64 -D\nsleep 3\n", encoding="utf-8"
+    )
     (project / "jarvis_standin" / "skills" / "say.ps1").write_text(
         "param([string]$Text)\nWrite-Output $Text\nStart-Sleep -Seconds 3\n", encoding="utf-8"
     )
@@ -112,8 +115,9 @@ def commands(project: Path):
         ]
     return [
         ["sh", "-c", f"echo '{LONG_TEXT}'"],
-        # Decodes "hi" and prints it: what the macOS command rules call a decode-and-run.
-        ["sh", "-c", "echo aGk= | base64 -D; sleep 3"],
+        # A project script that decodes "hi" and prints it. Its argument is what the macOS
+        # command rules call a decode-and-run.
+        ["/bin/sh", str(project / "jarvis_standin" / "skills" / "decode.sh"), "base64 -d"],
         browser,
     ]
 

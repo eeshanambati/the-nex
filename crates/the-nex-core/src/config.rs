@@ -74,6 +74,8 @@ Modes:
                             rights)
   --untrust-folder <FOLDER> take a folder off the trusted work folders
   --list-work-folders       print the trusted work folders as JSON
+  --import-list <FILE>      install a newer known-threats list; it must be signed by The Nex's
+                            publisher (needs administrator rights)
   --help                    show this help
 
 Options:
@@ -179,6 +181,8 @@ pub enum Mode {
     /// A project folder to trust (see `skiplist::Places::WorkFolders`).
     TrustFolder(PathBuf),
     UntrustFolder(PathBuf),
+    /// sprint F7: signed known-threats list. Install a signed list file (administrator only).
+    ImportList(PathBuf),
     ListWorkFolders,
     Help,
 }
@@ -294,6 +298,8 @@ where
                 Some(Mode::UntrustFolder(folder))
             }
             "--list-work-folders" => Some(Mode::ListWorkFolders),
+            // sprint F7: signed known-threats list
+            "--import-list" => Some(Mode::ImportList(take_path(&mut iter, "--import-list")?)),
             "--allow-name" => {
                 let name = take_value(&mut iter, "--allow-name")?;
                 allowlist::check_name(&name)?;
@@ -911,6 +917,18 @@ impl AppConfig {
     pub fn load_known_bad(&mut self) -> Result<(), String> {
         let (path, loaded) = match &self.hash_list {
             Some(path) => (path.clone(), KnownBad::load(path)),
+            // sprint F7: signed known-threats list. The imported list (signed with the publisher's
+            // key, checked again here) and the shipped list are both tried and the newer one is
+            // used, so a broken or older imported list never hides the shipped one.
+            None if crate::list_signing::is_installed(&self.base_dir) => {
+                let path = resolve_data_file(&self.base_dir, known_bad::FILE_NAME, false);
+                let shipped = known_bad::ships_list().then(|| {
+                    KnownBad::load_shipped(&path).map_err(|e| format!("{}: {e}", path.display()))
+                });
+                let installed = crate::list_signing::load_installed(&self.base_dir);
+                self.known_bad = Arc::new(crate::list_signing::pick_newer(installed, shipped)?);
+                return Ok(());
+            }
             None if !known_bad::ships_list() => return Ok(()),
             None => {
                 // Never the working folder: a privileged one-shot scan started from a folder

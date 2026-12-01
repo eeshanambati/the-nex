@@ -65,6 +65,8 @@ struct KnownBadInfo {
     loaded: bool,
     entries: u64,
     created: Option<String>,
+    /// sprint F7: signed known-threats list. When an imported list was installed.
+    installed: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -401,6 +403,11 @@ fn dashboard_state() -> Result<DashboardState, String> {
             created: status
                 .as_ref()
                 .and_then(|s| s.known_bad_created)
+                .map(|d| d.to_rfc3339()),
+            // sprint F7: signed known-threats list
+            installed: status
+                .as_ref()
+                .and_then(|s| s.known_bad_installed)
                 .map(|d| d.to_rfc3339()),
         },
         model_path: display(&cfg.model_path),

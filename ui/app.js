@@ -619,6 +619,21 @@ function fillThresholds(engine, values) {
   holder.replaceChildren(...values.map((value) => el("span", { className: "pill", text: value })));
 }
 
+// sprint F7: signed known-threats list. Plain freshness: how many, how old, when installed.
+function knownListFreshness(kb, now = Date.now()) {
+  const ago = (iso) => {
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return "at an unknown time";
+    const days = Math.floor((now - ms) / 86400000);
+    if (days <= 0) return "today";
+    return days === 1 ? "yesterday" : `${days} days ago`;
+  };
+  const items = [`${count(kb.entries)} known threats`];
+  if (kb.created) items.push(`list made ${ago(kb.created)}`);
+  if (kb.installed) items.push(`installed ${ago(kb.installed)}`);
+  return items;
+}
+
 function facts(list, entries, badges) {
   list.replaceChildren(...entries.flatMap(([term, value]) => [
     el("dt", { text: term }),
@@ -676,7 +691,8 @@ function renderDashboard(d) {
   const kb = d.known_bad || {};
   renderToggles(d.toggles, true);
 
-  fillThresholds("known_bad", kb.loaded ? [`${count(kb.entries)} hashes`, `list of ${String(kb.created).slice(0, 10)}`] : ["not active yet", "no threat list installed"]);
+  // sprint F3 + F7: honest "not active yet" labels without a list; plain freshness with one.
+  fillThresholds("known_bad", kb.loaded ? knownListFreshness(kb) : ["not active yet", "no threat list installed"]);
   renderKnownListNote(d); // sprint F3: honest known-threats labels
   fillThresholds("zip_bomb", [
     `ratio > ${t.max_ratio}:1 above ${t.min_ratio_check_mb} MB`,

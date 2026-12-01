@@ -7,6 +7,8 @@ pub mod config;
 pub mod engine;
 pub mod host;
 pub mod known_bad;
+// sprint F7: signed known-threats list
+pub mod list_signing;
 pub mod logger;
 pub mod notifier;
 pub mod platform;

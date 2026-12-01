@@ -206,6 +206,9 @@ def main():
     parser.add_argument("--binary", type=Path, required=True, help="the-nex executable to test")
     parser.add_argument("--extra", type=Path, action="append", default=[],
                         help="own binary or installer that must be scored clean (repeatable)")
+    parser.add_argument("--extra-below-stop", type=Path, action="append", default=[],
+                        help="own binary that may be reported (a known, stated issue) but must stay below "
+                             "the 0.9 level at which The Nex stops a program (repeatable)")
     parser.add_argument("--limit", type=int, default=400)
     parser.add_argument("--max-fpr", type=float, default=0.02)
     parser.add_argument("--third-party", type=int, default=300, help="third-party programs to sample")
@@ -216,8 +219,10 @@ def main():
     windows = platform.system() == "Windows"
     candidates = windows_candidates() if windows else macos_candidates()
     chosen = sample(candidates, args.limit)
-    extras = [p.resolve() for p in args.extra if p.is_file()]
-    for missing in (p for p in args.extra if not p.is_file()):
+    below_stop = [p.resolve() for p in args.extra_below_stop if p.is_file()]
+    below_stop_keys = {str(p).lower() for p in below_stop}
+    extras = [p.resolve() for p in args.extra if p.is_file()] + below_stop
+    for missing in (p for p in args.extra + args.extra_below_stop if not p.is_file()):
         print(f"note: --extra {missing} does not exist; skipped")
     own_keys = {str(p).lower() for p in extras}
     os_keys = {str(p.resolve()).lower() for p in chosen}
@@ -284,6 +289,12 @@ def main():
 
     for record in own_records:
         print(f"own file: {record['verdict']:10s} {record.get('score', float('nan')):.3f}  {record['path']}")
+        if str(record["path"]).lower() in below_stop_keys:
+            if record.get("score", 1.0) >= 0.9:
+                failures.append(f"our own {record['path']} reaches the 0.9 stop level: {record.get('reasons')}")
+            elif record["verdict"] != "clean":
+                print(f"  known issue: The Nex reports this file but never stops it: {record.get('reasons')}")
+            continue
         if record["verdict"] != "clean":
             failures.append(f"our own {record['path']} is {record['verdict']}: {record.get('reasons')}")
 

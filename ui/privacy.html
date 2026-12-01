@@ -36,8 +36,13 @@
         <dt><code>thenex.device.&lt;user&gt;</code></dt><dd>A random device id and the device name, one record per account.</dd>
         <dt><code>thenex.theme</code></dt><dd>Dark, light or match system.</dd>
         <dt><code>thenex.appearance</code></dt><dd>Wallpaper choice (including a URL if you pasted one), background dim, card blur and card opacity.</dd>
-        <dt><code>aegismesh.form</code>, <code>.profile</code>, <code>.camera</code>, <code>.signtests</code></dt><dd>AegisMesh console settings and sign-test results. Camera frames are processed on this device and are never recorded or sent anywhere.</dd>
+        <dt><code>aegismesh.form</code>, <code>.profile</code>, <code>.camera</code>, <code>.signtests</code></dt><dd>NexWard console settings and sign-test results. Camera frames are processed on this device and are never recorded or sent anywhere.</dd>
       </dl>
+    </section>
+
+    <section class="panel">
+      <h2>NexWard alert link (only if you turn it on)</h2>
+      <p>NexWard's Contact tab can send a silent alert to one computer you pair with it, on the same local network. Nothing goes out until you pair and turn on <b>Send alerts</b>. While sending is on, NexWard sends a small encrypted message (149 bytes) every 2 seconds over UDP port 47474 to your local network and, if you typed one, to your contact's address. The message carries the name you gave this computer, and an alert also carries the place note you typed, or "unknown": NexWard has no GPS and never makes up a location. It goes only to your local network and to the address you typed, never to us or to any server, and it never contacts emergency services, police or anyone except your paired computer. Other devices on the network can see that this computer is sending these messages, but not read them. The pairing secret, your contact's name and received alerts are kept in memory only and are gone when NexWard closes; nothing is written to disk.</p>
     </section>
 
     <section class="panel">

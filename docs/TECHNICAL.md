@@ -15,15 +15,15 @@ living-off-the-land process guard, and ransomware canary files, with a Tauri des
 - `crates/the-nex-core`: detection engines, quarantine, platform layer
 - `crates/the-nex-daemon`: the `the-nex` service / CLI (`--help` lists every mode)
 - `crates/the-nex-gui`: Tauri v2 desktop app; its frontend is the plain HTML/CSS/JS in `ui/`
-- `crates/aegismesh-*`: AegisMesh silent-SOS wearable simulation (core library, `aegismesh-sim`
-  CLI, `aegismesh-gui` console; the console is also the AegisMesh page of The Nex app).
+- `crates/nexward-*`: NexWard silent-SOS wearable simulation (core library, `nexward-sim`
+  CLI, `nexward-gui` console; the console is also the NexWard page of The Nex app).
   Simulation only: no radio, network or emergency service is ever used. Its camera watch
   recognises emergency hand signs (the Signal for Help) and facial expressions, plus hand signs,
   expressions and movements (a wave, a circle, a swipe) you teach it; "My SOS triggers" keeps
   those and your own tap rhythms, saved on the device, with Google MediaPipe models run on-device (`scripts/fetch_vision_models.py` pins and
   verifies them, and three.js for the 3D wearable viewer; the page blocks every off-device
   connection). Recogniser tests: `node scripts/test_signs.js`. The ring, bracelet and clothing-tag
-  models (`ui/aegismesh/models/`, GLB plus a still render each) are built in Blender by
+  models (`ui/nexward/models/`, GLB plus a still render each) are built in Blender by
   `scripts/models/build_wearables.py`; run it again after changing a model.
 - `packaging/windows/installer.nsi`: Windows installer; `packaging/macos/`: app bundle, DMG and pkg
 - `scripts/`: icon and model generation, live verifier, developer install scripts

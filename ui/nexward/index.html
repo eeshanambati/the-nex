@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- The page may only talk to itself and the app: camera analysis stays on this device. The
+       alert link to a paired computer is sent by the app (Rust), never by this page. -->
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'self' ipc: http://ipc.localhost blob: data:">
+  <title>NexWard Console</title>
+  <link rel="stylesheet" href="console.css">
+  <script>
+    // Theme before the first paint: inside The Nex follow the app, on its own use the saved choice.
+    (function () {
+      var theme = "dark";
+      try {
+        var parentTheme = window.parent !== window && window.parent.document.documentElement.dataset.theme;
+        if (parentTheme) theme = parentTheme;
+        else {
+          var pref = localStorage.getItem("thenex.theme") || "dark";
+          if (pref === "light" || (pref === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)) theme = "light";
+        }
+      } catch (error) { /* cross-origin parent or no storage: dark */ }
+      document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+    })();
+  </script>
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+  <header class="top">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path fill-rule="evenodd" fill="currentColor" d="M16 3.5 26.5 7 26 16.5 22.5 23 16 28.5 9.5 23 6 16.5 5.5 7z M16 7.4 9.2 9.7 9.6 16.1 12.2 20.9 16 24.3 19.8 20.9 22.4 16.1 22.8 9.7z M16 11.2 19.3 15.4 16 19.6 12.7 15.4z"/>
+        </svg>
+      </span>
+      <div>
+        <strong>NexWard</strong>
+        <span>Silent SOS for everyday wearables</span>
+      </div>
+    </div>
+    <div class="sim-badge" title="The wearable, its radio, the mesh relays and the GNSS are simulated. The Contact tab is real: an encrypted alert to your paired computer on the same network. Nothing contacts emergency services.">
+      <span class="dot"></span>Simulation
+    </div>
+  </header>
+
+  <nav class="section-nav" aria-label="NexWard">
+    <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
+    <a href="#wearable" data-view="wearable" class="active">Wearable</a>
+    <a href="#contact" data-view="contact">Contact</a>
+    <a href="#triggers" data-view="triggers">Triggers</a>
+    <a href="#camera" data-view="camera">Camera</a>
+    <a href="#mesh" data-view="mesh">Mesh</a>
+    <a href="#checks" data-view="checks">Checks</a>
+    <span class="sim-chip" title="The wearable, its radio, the mesh relays and the GNSS are simulated. The Contact tab is real: an encrypted alert to your paired computer on the same network. Nothing contacts emergency services."><span class="dot"></span>Simulation</span>
+    <button class="theme-btn" id="theme-toggle" type="button" title="Switch between dark and light mode" aria-label="Switch between dark and light mode">
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </nav>
+
+  <div class="banner" id="banner" hidden></div>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="pending-bar" id="link-pending" role="status" hidden>
+    <span id="link-pending-text"></span>
+    <button class="btn small" id="link-cancel" type="button">Cancel</button>
+  </div>
+
+  <main class="grid">
+    <section class="card wide wear-card" id="card-form" data-view="wearable">
+      <div class="wear-stage" id="form-art">
+        <div class="stage-glow" aria-hidden="true"></div>
+        <img class="wear-still" id="form-still" alt="" hidden>
+        <div class="stage-hint" id="stage-hint">Drag to turn it</div>
+        <div class="form-picker" id="forms" role="radiogroup" aria-label="Form factor"></div>
+      </div>
+      <div class="wear-info">
+        <span class="eyebrow">Wearable form factor</span>
+        <h2 class="wear-name" id="form-name">Ring</h2>
+        <p class="wear-blurb" id="form-blurb"></p>
+        <dl class="spec-tiles" id="form-specs"></dl>
+        <div class="profile" id="profile"></div>
+      </div>
+    </section>
+
+    <section class="card wide" id="card-link" data-view="contact">
+      <div class="card-head">
+        <h2><span class="ico teal"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><path d="M16 6.5a3 3 0 0 1 0 5.5M18 14.2c1.6.8 2.6 2.4 2.9 4.8"/></svg></span>Trusted contact</h2>
+        <span class="live-chip" title="This part is not a simulation: it really sends over your network."><span class="dot"></span>Real</span>
+      </div>
+      <p class="link-promise">NexWard sends an encrypted alert to your paired computer on the same network. It does not call emergency services. Both computers must be on, awake and on the same network; some school or public Wi-Fi blocks this. Windows may ask you to allow NexWard through the firewall: choose Private networks.</p>
+      <div class="cam-state link-state" id="link-state" data-tone="">
+        <span class="dot" aria-hidden="true"></span>
+        <div>
+          <b id="link-state-title">Not paired yet</b>
+          <span id="link-state-text">Pair this computer with a trusted person's computer to begin.</span>
+        </div>
+      </div>
+      <div class="link-grid">
+        <div class="link-box">
+          <h3>1. Pair the two computers</h3>
+          <p class="muted">On one computer press <b>Pair a computer</b>. On the other, type the code it shows and press <b>Join with a code</b>.</p>
+          <div class="row wrap">
+            <button class="btn primary" id="link-pair-new" type="button">Pair a computer</button>
+          </div>
+          <div class="pair-code mono" id="link-code-show" hidden></div>
+          <div class="row wrap">
+            <input id="link-code" type="text" maxlength="48" placeholder="Code, e.g. 7K3M-…" autocomplete="off" spellcheck="false" aria-label="Pairing code from the other computer">
+            <button class="btn" id="link-join" type="button">Join with a code</button>
+          </div>
+          <p class="muted small-text" id="link-code-hint" aria-live="polite"></p>
+          <p class="hint" id="link-check"></p>
+          <p class="hint">Pair again after you restart NexWard: the shared secret is kept in memory only and never saved to disk.</p>
+        </div>
+        <div class="link-box">
+          <h3>2. Names and place</h3>
+          <label class="field">This computer's name
+            <input id="link-name" type="text" maxlength="32" placeholder="e.g. Sam's laptop" autocomplete="off">
+          </label>
+          <label class="field">Place note (optional)
+            <input id="link-place" type="text" maxlength="60" placeholder="e.g. library 2nd floor" autocomplete="off">
+          </label>
+          <p class="hint">NexWard has no GPS. Your contact sees "Place: unknown" unless you type a note here.</p>
+          <button class="btn" id="link-save" type="button">Save</button>
+        </div>
+        <div class="link-box">
+          <h3>3. Turn it on</h3>
+          <label class="switch"><input type="checkbox" id="link-receive"> Receive alerts on this computer</label>
+          <label class="switch"><input type="checkbox" id="link-send"> Send alerts from this computer</label>
+          <p class="hint">While sending is on, a small encrypted message goes out every 2 seconds so your contact can see you are reachable. An alert looks the same. Your triggers (tap rhythm, camera taps, emergency signs) then send a real alert, and you get 5 seconds to cancel it.</p>
+          <div class="row wrap">
+            <button class="btn sos" id="link-sos" type="button">Send SOS</button>
+            <button class="btn" id="link-test" type="button">Send a test alert</button>
+          </div>
+          <p class="muted small-text" id="link-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="link-alerts">
+        <div class="row space">
+          <h3>Alerts received</h3>
+          <button class="btn ghost small" id="link-clear" type="button">Clear list</button>
+        </div>
+        <ul class="checks" id="link-alerts"></ul>
+      </div>
+      <details class="more">
+        <summary>Advanced</summary>
+        <label class="field">Contact's address (optional)
+          <input id="link-contact" type="text" maxlength="60" placeholder="e.g. 192.168.1.20" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="switch"><input type="checkbox" id="link-broadcast" checked> Also send to the whole network (broadcast)</label>
+        <label class="switch"><input type="checkbox" id="link-notify" checked> Show a desktop notification when an alert arrives</label>
+        <p class="hint">If alerts do not arrive, type the other computer's IP address (it is in that computer's network settings) and press Save. NexWard uses UDP port 47474.</p>
+        <p class="hint mono" id="link-advanced"></p>
+        <button class="btn ghost small" id="link-forget" type="button">Forget pairing</button>
+      </details>
+      <details class="more">
+        <summary>How it works</summary>
+        <p class="hint">Both computers turn the pairing code into the same secret key. Every minute a new key is made from it, so old messages cannot be replayed and a computer that was asleep can read the next alert straight away. Every message is the same size and goes out on the same beat, alert or not, so the alert does not stand out. Someone on the network can still see that NexWard is sending. The encryption is home-made from SHA-256 (not an audited standard), and delivery is never guaranteed: NexWard tells you when it sent an alert, not whether it arrived. Nothing is written to disk on either computer.</p>
+      </details>
+    </section>
+
+    <section class="card wide" id="card-triggers" data-view="triggers">
+      <div class="card-head">
+        <h2><span class="ico violet"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V6z"/><path d="M12 8.5v7M8.5 12h7"/></svg></span>My SOS triggers</h2>
+        <span class="muted" id="trigger-count">Saved on this device only.</span>
+      </div>
+      <div class="trigger-new" role="group" aria-label="Make a new trigger">
+        <button class="new-trigger" type="button" data-new="rhythm"><span class="ico teal"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5M5.5 12A6.5 6.5 0 0 1 12 5.5M12 2a10 10 0 0 1 10 10M2 12A10 10 0 0 1 12 2"/></svg></span><span><b>New tap rhythm</b><small>Tap it 3 times on the pad</small></span></button>
+        <button class="new-trigger" type="button" data-new="move"><span class="ico violet"><svg viewBox="0 0 24 24"><path d="M2.5 12c2-4.5 4-4.5 6 0s4 4.5 6 0 4-4.5 7 0"/><path d="M18 4.5l2.5 2.5L18 9.5M6 14.5 3.5 17 6 19.5"/></svg></span><span><b>New movement</b><small>A wave, circle or swipe, 3 times on camera</small></span></button>
+        <button class="new-trigger" type="button" data-new="face"><span class="ico pink"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8M9 9.5h.01M15 9.5h.01"/></svg></span><span><b>New expression</b><small>Hold a face for 3 seconds on camera</small></span></button>
+        <button class="new-trigger" type="button" data-new="hand"><span class="ico blue"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6a1.5 1.5 0 0 1 3 0v6m0-4.5a1.5 1.5 0 0 1 3 0V14c0 3.9-2.6 7-6.4 7-3 0-4.6-1.6-5.8-4L3.3 13.8a1.5 1.5 0 0 1 2.6-1.5L8 15"/></svg></span><span><b>New hand sign</b><small>Hold a hand shape for 3 seconds</small></span></button>
+      </div>
+      <ul class="trigger-grid" id="trigger-grid"></ul>
+      <details class="more">
+        <summary>How it works</summary>
+        <p class="hint">Everything here is kept on this device only, as timings and landmark numbers, never video. A rhythm works with your wearable; movements, expressions and hand signs work with the camera watch (Camera tab). Sign tests never send an SOS. When "Send alerts" is on (Contact tab), a recognised rhythm on the pad or camera, or a recognised emergency sign, sends a real alert to your contact, with 5 seconds to cancel.</p>
+      </details>
+    </section>
+
+    <section class="card" id="card-tap" data-view="triggers">
+      <div class="card-head">
+        <h2><span class="ico teal"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5M5.5 12A6.5 6.5 0 0 1 12 5.5M12 2a10 10 0 0 1 10 10M2 12A10 10 0 0 1 12 2"/></svg></span>Tap rhythm calibration</h2>
+        <button class="btn ghost small" id="tap-demo">Show me the rhythm</button>
+      </div>
+      <div class="tap-row">
+        <button class="tap-pad" id="tap-pad" aria-label="Tap pad: click, touch or press Space for each tap">
+          <span class="tap-rings" aria-hidden="true"></span>
+          <span>Tap here</span>
+          <small>click, touch or Space</small>
+        </button>
+        <div class="tap-side">
+          <canvas id="tap-timeline" class="timeline" height="96"></canvas>
+          <div class="row">
+            <button class="btn primary" id="tap-test">Test rhythm</button>
+            <button class="btn" id="tap-clear">Clear</button>
+            <span class="muted mono" id="tap-count">0 taps</span>
+          </div>
+        </div>
+      </div>
+      <div class="verdict" id="tap-verdict"></div>
+      <div class="calibrate">
+        <p class="muted">Your own rhythm: name it, tap it, Add sample. Three samples, then Save.</p>
+        <div class="row wrap">
+          <input id="cal-name" type="text" maxlength="60" placeholder="Rhythm name" autocomplete="off">
+          <label class="inline">Perform
+            <select id="cal-repeats"><option value="1">once</option><option value="2" selected>twice</option><option value="3">3 times</option></select>
+          </label>
+          <button class="btn" id="cal-add">Add sample (0)</button>
+          <button class="btn primary" id="cal-build" disabled>Save rhythm</button>
+          <button class="btn ghost" id="cal-reset">Default rhythm</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card cam-access" id="card-camaccess" data-view="camera">
+      <div class="card-head">
+        <h2><span class="ico blue"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg></span>Camera</h2>
+      </div>
+      <div class="cam-state" id="cam-state" data-tone="">
+        <span class="dot" aria-hidden="true"></span>
+        <div>
+          <b id="cam-state-title">Camera</b>
+          <span id="cam-state-text">Checking camera access…</span>
+        </div>
+      </div>
+      <div class="row wrap cam-actions">
+        <label class="inline" id="cam-pick-wrap" hidden>Camera
+          <select id="cam-pick" aria-label="Which camera"></select>
+        </label>
+        <button class="btn primary" id="cam-allow">Allow camera</button>
+      </div>
+      <dl class="cam-facts" id="cam-facts"></dl>
+      <ul class="cam-promises">
+        <li>Analysed on this device</li>
+        <li>Never recorded or sent</li>
+      </ul>
+    </section>
+
+    <section class="card wide" id="card-signs" data-view="camera">
+      <div class="card-head">
+        <h2><span class="ico pink"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V6z"/><path d="M12 8v5M12 16h.01"/></svg></span>Emergency signs</h2>
+        <span class="muted">A hand sign or a face sends the silent SOS.</span>
+      </div>
+      <div class="signs-row">
+        <div class="viewport" id="sign-viewport">
+          <video id="sign-video" playsinline muted></video>
+          <canvas id="sign-overlay" class="overlay"></canvas>
+          <div class="cam-empty" id="sign-empty"><span>Camera off</span></div>
+          <div class="hud" id="sign-hud" hidden></div>
+        </div>
+        <div class="signs-side">
+          <div class="row wrap">
+            <button class="btn primary" id="sign-start">Start watching</button>
+            <button class="btn ghost" id="sign-stop" disabled>Stop</button>
+            <label class="inline" title="Nothing on screen changes when a sign is recognised; only the log below records it.">
+              <input type="checkbox" id="sign-discreet" checked> Discreet
+            </label>
+          </div>
+          <div class="vision-status" id="vision-status"><span class="dot"></span><span id="vision-text">On-device vision not loaded yet</span></div>
+          <p class="tip" id="sign-tip" role="status" hidden></p>
+          <ul class="sign-list" id="sign-list"></ul>
+          <div class="verdict" id="sign-test" aria-live="polite"></div>
+          <div class="teach">
+            <h3>Teach your own</h3>
+            <div class="row wrap">
+              <input id="teach-name" type="text" maxlength="40" placeholder="Name, e.g. Two fingers" autocomplete="off">
+              <select id="teach-kind" aria-label="Kind">
+                <option value="hand">Hand sign</option>
+                <option value="face">Facial expression</option>
+                <option value="move">Movement (wave, circle, swipe…)</option>
+              </select>
+              <button class="btn primary" id="teach-start">Teach it</button>
+            </div>
+            <details class="more">
+              <summary>How it works</summary>
+              <p class="hint" id="teach-hint">After a 3-second countdown, hold your sign still for 3 seconds; then let go and stay relaxed, still in view, for 3 seconds so it learns what not to react to. It is tested straight away, and every sign has a Test button. Tests never send an SOS. Only landmark numbers are kept, never pictures.</p>
+            </details>
+          </div>
+          <ul class="sign-log" id="sign-log"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card wide" id="card-camera" data-view="camera">
+      <div class="card-head">
+        <h2><span class="ico violet"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6a1.5 1.5 0 0 1 3 0v6m0-4.5a1.5 1.5 0 0 1 3 0V14c0 3.9-2.6 7-6.4 7-3 0-4.6-1.6-5.8-4L3.3 13.8a1.5 1.5 0 0 1 2.6-1.5L8 15"/></svg></span>Camera tap test</h2>
+        <span class="muted">Your taps, seen by the camera instead of a wearable.</span>
+      </div>
+      <div class="camera-row">
+        <div class="viewport" id="viewport">
+          <video id="cam-video" playsinline muted></video>
+          <div class="roi" id="roi"><span>tap inside this box</span></div>
+          <div class="cam-empty" id="cam-empty"><span>Camera off</span></div>
+          <div class="countdown" id="countdown" hidden></div>
+        </div>
+        <div class="camera-side">
+          <div class="row wrap">
+            <button class="btn primary" id="cam-start">Start camera</button>
+            <button class="btn" id="cam-synthetic">Simulated camera</button>
+            <button class="btn ghost" id="cam-stop" disabled>Stop</button>
+            <button class="btn ghost" id="cam-selftest" title="Runs a simulated hand through the camera pipeline frame by frame">Self-test</button>
+          </div>
+          <ol class="steps" id="cam-steps">
+            <li data-step="1"><b>Start</b><span>the camera</span></li>
+            <li data-step="2"><b>Record</b><span>6 seconds</span></li>
+            <li data-step="3"><b>Tap</b><span>in the box</span></li>
+            <li data-step="4"><b>Result</b><span>the verdict</span></li>
+          </ol>
+          <p class="tip" id="cam-tip" role="status" hidden></p>
+          <div class="cam-stats" id="cam-stats">
+            <span><small>Frame rate</small><b id="stat-fps">—</b></span>
+            <span><small>Motion in box</small><b id="stat-motion">—</b></span>
+            <span><small>Light</small><b id="stat-light">—</b></span>
+            <span><small>Taps seen</small><b id="stat-taps">—</b></span>
+          </div>
+          <canvas id="cam-energy" class="timeline" height="120"></canvas>
+          <div class="row wrap">
+            <button class="btn primary" id="cam-record" disabled>Record</button>
+            <label class="inline">Sensitivity
+              <input id="cam-sens" type="range" min="3" max="9" step="0.5" value="5">
+            </label>
+            <button class="btn ghost" id="cam-use" disabled>Use as calibration sample</button>
+          </div>
+          <div class="verdict" id="cam-verdict"></div>
+          <details class="more">
+            <summary>How it works</summary>
+            <p class="hint">Hold one hand inside the box and tap your fingers against your palm at a relaxed pace (about 3 taps a second). Frames are analysed in this window as brightness changes only; video is never recorded, stored or sent.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="card-bench" data-view="checks">
+      <div class="card-head">
+        <h2><span class="ico amber"><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4.5-6"/><path d="M12 18h.01"/></svg></span>Recogniser benchmark</h2>
+        <button class="btn small" id="bench-run">Run 2,000 attempts</button>
+      </div>
+      <div id="bench-body" class="muted">How often your rhythm is recognised, and how often walking or typing would set it off by mistake.</div>
+    </section>
+
+    <section class="card wide" id="card-mesh" data-view="mesh">
+      <div class="card-head">
+        <h2><span class="ico teal"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="12" cy="19" r="2"/><path d="m6.5 10.5 4-4M13.5 6.5l4 4M17.5 13.5l-4 4M10.5 17.5l-4-4"/></svg></span>Ephemeral mesh hop simulator</h2>
+        <div class="row wrap">
+          <label class="inline">Relays <input id="mesh-relays" type="range" min="1" max="8" value="4"><output id="mesh-relays-out">4</output></label>
+          <label class="inline">TTL <input id="mesh-ttl" type="range" min="1" max="10" value="6"><output id="mesh-ttl-out">6</output></label>
+          <label class="inline"><input id="mesh-redundant" type="checkbox" checked> Extra paths</label>
+          <label class="inline"><input id="mesh-late" type="checkbox" checked> Responder in range late</label>
+          <button class="btn primary small" id="mesh-run">Run</button>
+        </div>
+      </div>
+      <svg id="mesh-svg" class="mesh" viewBox="0 0 1000 190" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mesh relay simulation"></svg>
+      <div class="mesh-foot">
+        <div class="stats" id="mesh-stats"></div>
+        <ul class="checks" id="mesh-checks"></ul>
+      </div>
+    </section>
+
+    <section class="card" id="card-zero" data-view="mesh">
+      <div class="card-head">
+        <h2><span class="ico red"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.2 2.2M9.5 3h5M12 3v3.5"/></svg></span>Zeroization timer</h2>
+        <button class="btn small" id="zero-run">Dispatch and wipe</button>
+      </div>
+      <div id="zero-body"></div>
+      <div class="frames" id="frames"></div>
+    </section>
+
+    <section class="card wide" id="card-audit" data-view="checks">
+      <div class="card-head">
+        <h2><span class="ico green"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span>Privacy and anti-spyware audit</h2>
+        <button class="btn small" id="audit-run">Run audit</button>
+      </div>
+      <ul class="checks columns" id="audit-list"></ul>
+    </section>
+  </main>
+
+  <script src="signs.js"></script>
+  <script src="link.js"></script>
+  <script src="console.js"></script>
+</body>
+</html>

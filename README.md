@@ -9,10 +9,13 @@ antivirus: keep that switched on.
 
 ## Install
 
-- Windows: `TheNexSetup.exe`, macOS: `TheNex.pkg`, from the
-  [Releases page](https://github.com/eeshanambati/the-nex/releases). Step by step:
-  [INSTALL.md](INSTALL.md). Releases up to v0.5.0 are older than this page: Look-only first start,
-  trusted work folders and purge keeping quarantined files come in the first release after v0.5.0.
+- Windows: `TheNexSetup.exe`, macOS: `TheNex.pkg` (or `TheNex.dmg`), from the
+  [Releases page](https://github.com/eeshanambati/the-nex/releases) (current version: v0.6.0).
+  Step by step: [INSTALL.md](INSTALL.md). v0.6.0 is the first release with Look-only first start,
+  trusted work folders, purge keeping quarantined files, optional sign-in and a local AI that asks
+  before downloading.
+- NexWard, the optional silent-SOS app (see below): `NexWardSetup.exe` (Windows) or `NexWard.dmg`
+  (Mac), on the same Releases page from v0.6.0.
 - A first install starts in **Look-only mode (dry run)**: The Nex tells you what it finds but
   never stops, moves or deletes anything. A reinstall keeps your earlier settings. When you are
   happy with what it reports, switch Look-only mode off in Settings > Protection.
@@ -39,6 +42,28 @@ Everything else can go to a local AI (Ollama) that runs on your own computer, so
 never leaves it. The local AI is optional: the app asks before downloading or installing anything,
 and installs it only if it is signed by Ollama itself. The assistant cannot change settings, scans
 or files; anything it offers to open (a page of the app, a program) happens only when you click.
+
+## NexWard
+
+NexWard (called AegisMesh before v0.6.0) is a silent SOS helper. You teach it a secret tap rhythm,
+on the screen or tapped in front of the webcam, or a hand sign. When it recognises one, it sends an
+encrypted alert over your local network to a computer you paired with it, only while sending is
+switched on, plus a small heartbeat so that computer knows the link works. Rhythms and hand signs
+are recognised on the computer (hand signs with MediaPipe); camera pictures are never recorded or
+sent. It is a separate app (`NexWardSetup.exe`, `NexWard.dmg`) and also the NexWard page inside
+The Nex.
+
+What it never does:
+
+- It does not contact emergency services, the police or anyone else, and sends nothing to any
+  server.
+- It has no GPS.
+- It does not work with real rings, bracelets or clothing tags, or over Bluetooth: those wearables
+  are a simulation in the app.
+- It cannot guarantee delivery: both computers must be on, awake and on the same network, and
+  school or public Wi-Fi can block this. Other devices on the network can see that something
+  is sent, but cannot read it.
+- Its encryption is the project's own design and has not been checked by an outside expert.
 
 ## If you write code
 

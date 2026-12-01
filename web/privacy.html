@@ -30,9 +30,10 @@
     <h2>In short</h2>
     <ul>
       <li>The Nex checks files on your computer. Your files are never uploaded.</li>
-      <li>Protection works without an account. The app's window asks you to sign in.</li>
+      <li>You don't need an account. The app opens without one, and signing in is optional: it is only needed for the Computers page, where you see all your computers in one place.</li>
       <li>No cookies, no ads and no visitor statistics, on the website or in the app.</li>
-      <li>From version 0.5.0, the assistant can use a local AI. The first time the app opens, it downloads that AI from the internet. What you type to the assistant stays on your computer.</li>
+      <li>The assistant can use a local AI. From version 0.6.0 it is downloaded from the internet only if you say yes (version 0.5.0 downloaded it by itself). What you type to the assistant stays on your computer.</li>
+      <li>NexWard never sends anything to a server. While you have sending switched on, it sends only an encrypted alert and a small "still working" signal over your own network to the computer you paired.</li>
     </ul>
 
     <h2>This website</h2>
@@ -70,27 +71,37 @@
     <h2>What stays on your computer</h2>
     <ul>
       <li>Settings, the event log (with file locations and fingerprints), files in quarantine and the last scan results.</li>
-      <li>Your sign-in session, a device number, and how you set up the app's look. The session is removed when you sign out. Your password is never stored.</li>
-      <li>AegisMesh is a simulation. Camera pictures are used on your computer and are never recorded or sent.</li>
+      <li>If you sign in: your sign-in session and a device number. The session is removed when you sign out. Your password is never stored.</li>
+      <li>How you set up the app's look, and whether you chose to sign in or skip it.</li>
+      <li>NexWard's settings (for example your tap rhythm), the signs you teach it (saved as numbers that describe the position of your hand or face, not as pictures) and its test results. Camera pictures are used on your computer and are never recorded or sent.</li>
     </ul>
 
-    <h2>The assistant and its local AI (version 0.5.0 and later)</h2>
+    <h2>The assistant and its local AI</h2>
     <ul>
-      <li>The first time the app opens, it sets up a local AI by itself. It downloads Ollama, a free, separate app, from ollama.com and Ollama's official GitHub page. It installs Ollama only if its digital signature checks out. Then it downloads the AI model that fits your computer from Ollama's model library.</li>
+      <li>From version 0.6.0 the local AI is set up only if you say yes. The assistant first asks, and says what will be downloaded, from where and how big. If you press Install, it downloads Ollama, a free, separate app, from ollama.com and Ollama's official GitHub page, and installs it only if its digital signature checks out. Then it downloads the AI model that fits your computer from Ollama's model library. If you press Not now, nothing is downloaded. (Version 0.5.0 set this up by itself the first time the app opened.)</li>
       <li>Those sites see your IP address, and Ollama's privacy policy covers those downloads. You can stop this in the assistant with "Don't set up by itself". Nothing is installed when the app runs as administrator.</li>
       <li>Your questions and the conversation go only to Ollama on your own computer, never over the internet. With each question the app also tells the AI your computer's specs and how busy it is.</li>
       <li>The AI is never given your event log, file names, or anything in quarantine. Questions about your protection are answered from the app's own data.</li>
       <li>The conversation is kept in memory only, and is gone when the app closes.</li>
     </ul>
 
+    <h2>NexWard (version 0.6.0 and later)</h2>
+    <ul>
+      <li>NexWard sends nothing to any server, ours or anyone else's. It does not contact emergency services, the police or anyone other than the computer you paired.</li>
+      <li>Only while you have sending switched on, it sends two things over your local network (the Wi-Fi or cable network your computer is on) to the computer you paired: an encrypted alert when your secret rhythm or sign is recognised, and a small regular signal (a heartbeat) that shows the link still works.</li>
+      <li>Other devices on the same network can see that your computer is sending something, even though they cannot read the alert.</li>
+      <li>Your tap rhythm, hand signs and face signs (such as a wink) are recognised on your computer. Camera pictures are never recorded or sent.</li>
+      <li>NexWard has no GPS. The ring, bracelet and tag in the app are a simulation: it does not connect to real wearables or use Bluetooth.</li>
+    </ul>
+
     <h2>If you sign in</h2>
-    <p>Protection works without signing in, but the app's window needs it. When you sign in, Supabase receives and stores:</p>
+    <p>Signing in is optional. Protection and the rest of the app work without it; it is only needed for the Computers page. While you are signed out, the app sends nothing to Supabase. When you sign in, Supabase receives and stores:</p>
     <ul>
       <li>Your email, a scrambled form of your password, and sign-in logs with your IP address and app type.</li>
-      <li>About once a minute, a summary of your computer: its number and name, its system, the app version, whether it is on, and how many threats, files in quarantine and decoy files it has. No file locations and no event details.</li>
-      <li>The app also contacts Supabase about every 15 seconds, which shows your IP address and when you are active.</li>
+      <li>A summary of your computer: its number and name, its system, the app version, whether it is on, and how many threats, files in quarantine and decoy files it has. It is sent when it changes (at most once every 2 minutes) and otherwise once every 15 minutes. No file locations and no event details.</li>
+      <li>The app also checks for commands from your other computers, every 30 seconds at first and less often while nothing arrives (down to once every 5 minutes). This shows your IP address and when you are active.</li>
       <li>Commands you send to a computer, such as a quick scan, with a short result.</li>
-      <li>The summary and the commands stay after you sign out or remove the app, until you remove the computer under Devices or the project owner deletes the account. You cannot delete your account in the app yet.</li>
+      <li>The summary and the commands stay after you sign out or remove the app, until you remove the computer on the Computers page or your account is deleted. "Ask to delete my account" on the Computers page sends a deletion request. The online service that carries it out may not be switched on yet: if the request cannot be sent, the app says so and tells you how to ask another way.</li>
     </ul>
 
     <h2>Pictures</h2>

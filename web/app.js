@@ -26,7 +26,7 @@
   } else if (params.has("access_token")) {
     show(
       "You're all set",
-      "Your email is confirmed. Open The Nex and sign in with the same email and password to see your dashboard."
+      "Your email is confirmed. Open The Nex, go to the Computers page and sign in with the same email and password."
     );
   }
 

@@ -1,10 +1,10 @@
-"""Builds the AegisMesh wearable models (ring, bracelet, clothing tag) in Blender, exports one
+"""Builds the NexWard wearable models (ring, bracelet, clothing tag) in Blender, exports one
 GLB per wearable for the console's 3D viewer and renders a transparent product shot of each.
 
 Run headless from the repository root:
 
     "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b --factory-startup ^
-        --python scripts/models/build_wearables.py -- --out ui/aegismesh/models
+        --python scripts/models/build_wearables.py -- --out ui/nexward/models
 
 Units are centimetres (1 Blender unit = 1 cm); the viewer rescales each model to fit.
 Every wearable carries three LED dots named Sensor_0..Sensor_2: the console lights them one
@@ -311,7 +311,7 @@ def build_tag(m):
         border = finish(bm, f"Border_{'T' if z0 > 0 else 'B'}", col, m["Thread"])
         border.location = (x0, front - 0.004, z0)
 
-    # Woven AegisMesh shield, in the brand colour.
+    # Woven NexWard shield, in the brand colour.
     scale, cx, cz = 0.04, -1.42, 0.0
 
     def to_tag(p):
@@ -361,7 +361,7 @@ def build_tag(m):
         bend_bake(obj)
         return obj
 
-    text("Wordmark", "AEGISMESH", 0.3, 0.12, 0.16, m["Thread"])
+    text("Wordmark", "NEXWARD", 0.3, 0.12, 0.16, m["Thread"])
     text("Caption", "SILENT SOS · TAP x3", 0.13, 0.12, -0.24, m["Weave"], 1.2)
 
     # The tap sensor sits under the fabric: a soft dome with three LED dots on it.
@@ -387,6 +387,14 @@ def select_only(collection):
     bpy.context.view_layer.objects.active = collection.objects[0]
 
 
+def park_names(collection, prefix):
+    """Renames an exported wearable's objects and meshes out of the way (see main)."""
+    for obj in collection.objects:
+        if obj.data is not None and obj.data.users == 1:
+            obj.data.name = f"{prefix}/{obj.data.name}"
+        obj.name = f"{prefix}/{obj.name}"
+
+
 def export_glb(collection, path):
     select_only(collection)
     bpy.ops.export_scene.gltf(
@@ -400,7 +408,7 @@ def export_glb(collection, path):
         export_lights=False,
         export_animations=False,
         export_extras=False,
-        export_copyright="The Nex / AegisMesh",
+        export_copyright="The Nex / NexWard",
     )
 
 
@@ -494,11 +502,19 @@ def main():
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     materials = make_materials()
-    built = {"ring": build_ring(materials), "bracelet": build_bracelet(materials), "clothing_tag": build_tag(materials)}
+    builders = {"ring": build_ring, "bracelet": build_bracelet, "clothing_tag": build_tag}
 
-    for name, collection in built.items():
+    # Blender names are unique per file, so a second "Sensor_0" would come out as "Sensor_0.001"
+    # and the viewer (which looks for exactly Sensor_0..Sensor_2) would not find it. Each wearable
+    # is therefore exported straight after it is built, and its names are then parked under a
+    # prefix so the next one gets the plain names again.
+    built = {}
+    for name, build in builders.items():
+        collection = build(materials)
         export_glb(collection, os.path.join(out, f"{name}.glb"))
         print(f"exported {name}.glb", flush=True)
+        park_names(collection, name)
+        built[name] = collection
 
     if not args.no_render:
         camera = setup_render(720, 540)

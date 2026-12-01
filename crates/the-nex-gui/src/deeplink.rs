@@ -192,7 +192,7 @@ mod tests {
             "thenex://open:80",
             "thenex://open/../settings",
             "thenex://open%2F",
-            "thenex://aegismesh",
+            "thenex://nexward",
             "thenex://startup",
             " thenex://open",
             "thenex://open ",

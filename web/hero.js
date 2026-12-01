@@ -4,14 +4,18 @@
   "use strict";
   const hero = document.querySelector(".hero");
   const tilt = hero && hero.querySelector(".gyro-tilt");
-  // Suggest the download for this computer; the other stays one click away.
+  // Suggest the download for this computer in every download row (The Nex and NexWard);
+  // the other system's button stays one click away.
   const ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
   const os = /mac/i.test(ua) ? "mac" : /win/i.test(ua) ? "windows" : "";
-  const match = os && document.querySelector(`.dl-row [data-os="${os}"]`);
-  if (match) {
-    match.classList.add("match");
-    match.parentElement.classList.add("suggested");
-    match.parentElement.prepend(match);
+  if (os) {
+    document.querySelectorAll(".dl-row").forEach((row) => {
+      const match = row.querySelector(`[data-os="${os}"]`);
+      if (!match) return;
+      match.classList.add("match");
+      row.classList.add("suggested");
+      row.prepend(match);
+    });
   }
   if (!tilt) return;
   if ("IntersectionObserver" in window) {

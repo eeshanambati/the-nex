@@ -4,13 +4,13 @@ members = [
     "crates/the-nex-core",
     "crates/the-nex-daemon",
     "crates/the-nex-gui",
-    "crates/aegismesh-core",
-    "crates/aegismesh-sim",
-    "crates/aegismesh-gui",
+    "crates/nexward-core",
+    "crates/nexward-sim",
+    "crates/nexward-gui",
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 # The highest the dependencies in Cargo.lock ask for.
 rust-version = "1.96"
@@ -18,7 +18,7 @@ publish = false
 
 [workspace.dependencies]
 the-nex-core = { path = "crates/the-nex-core" }
-aegismesh-core = { path = "crates/aegismesh-core" }
+nexward-core = { path = "crates/nexward-core" }
 notify = "6"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 goblin = "0.9"
@@ -33,7 +33,7 @@ memmap2 = "0.9"
 # sprint F7: signed known-threats list. Ed25519 signature checks only; no default features, no deps.
 ed25519-compact = { version = "2.1.1", default-features = false }
 zeroize = { version = "1", features = ["derive"] }
-# OS CSPRNG for AegisMesh ephemeral keys and nonces (already in the lockfile via tauri).
+# OS CSPRNG for NexWard ephemeral keys and nonces (already in the lockfile via tauri).
 getrandom = "0.2"
 windows-service = "0.7"
 windows-sys = { version = "0.59", features = [

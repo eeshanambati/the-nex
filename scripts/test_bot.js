@@ -243,7 +243,7 @@ async function ask(q, over) {
   check("callSetup runs only the setup steps and the open button", refusedSetup && core.SETUP_COMMANDS.join() === "assistant_setup,assistant_set_auto_setup,assistant_stop,assistant_warm_up,open_ollama_download,assistant_open,assistant_set_consent");
 
   console.log("opening pages and programs");
-  for (const [q, page] of [['open "Settings" for me', "settings"], ["take me to the quarantine page please", "quarantine"], ["go to startup", "startup"], ["show me my activity", "activity"], ["open the protection settings", "engines"], ["open AegisMesh", "aegismesh"], ["can you open the look tab", "look"]]) {
+  for (const [q, page] of [['open "Settings" for me', "settings"], ["take me to the quarantine page please", "quarantine"], ["go to startup", "startup"], ["show me my activity", "activity"], ["open the protection settings", "engines"], ["open NexWard", "nexward"], ["can you open the look tab", "look"]]) {
     const c = core.classify(q);
     check(`"${q}" opens the ${page} page`, c.intent === "nav" && c.page === page);
   }
@@ -353,7 +353,7 @@ async function ask(q, over) {
     await x.brain.ask("ok do it, open it now");
     check("F5: typing yes is not a click (nothing more opens)", x.done.length === 1);
   }
-  for (const q of ["take me to the quarantine page please", "go to startup", "open AegisMesh", "can you open the look tab", "run a scan", "explain zip bomb", "am i protected", "what's in quarantine"]) {
+  for (const q of ["take me to the quarantine page please", "go to startup", "open NexWard", "can you open the look tab", "run a scan", "explain zip bomb", "am i protected", "what's in quarantine"]) {
     const x = rig();
     const reply = await x.brain.ask(q);
     check(`F5: "${q}" opens nothing by itself`, x.acted().length === 0 && reply.buttons.every((b) => typeof b.says === "string"));

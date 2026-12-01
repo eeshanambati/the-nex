@@ -19,15 +19,15 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.5.0</string>
+  <string>0.6.0</string>
   <key>CFBundleVersion</key>
-  <string>5</string>
+  <string>6</string>
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSCameraUsageDescription</key>
-  <string>The AegisMesh page uses the camera to recognise tap rhythms, emergency hand signs and facial expressions on this Mac. Video never leaves the app and is not recorded.</string>
+  <string>The NexWard page uses the camera to recognise tap rhythms, emergency hand signs and facial expressions on this Mac. Video never leaves the app and is not recorded.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

@@ -133,10 +133,25 @@ main > section:not(.hero):not(.band) { padding-block: clamp(56px, 8vw, 96px) 0; 
 
 .privacy p { font-size: 1.1rem; max-width: 62ch; }
 
+/* NexWard: what it does and what it never does, side by side */
+.nexward > p { font-size: 1.1rem; max-width: 62ch; }
+.nw-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 56px; margin-top: 28px; }
+.nw-cols > div { padding-top: 24px; border-top: 1px solid var(--line); }
+.nw-cols h3 { font-size: 1.6rem; line-height: 1.2; }
+.nw-cols ul { margin: 0; padding-left: 1.1em; color: var(--muted); }
+.nw-cols li { margin-bottom: 10px; padding-left: 4px; max-width: 52ch; }
+.nw-cols li::marker { color: var(--deep); }
+.nw-how { margin-top: 20px; max-width: 62ch; color: var(--muted); }
+.nw-how summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+.nw-how p { margin: 10px 0 0; }
+.nexward .nw-get { margin-top: 28px; }
+
 /* download */
 .dl { padding-bottom: clamp(56px, 8vw, 96px); }
 .dl-area { padding: 36px; border-radius: 22px; background: var(--night); color: var(--night-text); }
 .dl-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+.dl-area h3 { font-size: 1.6rem; margin-bottom: 16px; }
+.dl-block { margin-bottom: 28px; padding-bottom: 28px; border-bottom: 1px solid rgba(238, 241, 236, 0.18); }
 .dl-area .btn { background: var(--mint); border-color: var(--mint); color: #161816; }
 .dl-area a.btn:hover { background: var(--night-text); border-color: var(--night-text); }
 .dl-row.suggested .btn:not(.match) { background: transparent; color: var(--night-text); border-color: rgba(238, 241, 236, 0.45); }
@@ -180,7 +195,7 @@ main > section:not(.hero):not(.band) { padding-block: clamp(56px, 8vw, 96px) 0; 
 .form-status.bad { color: var(--red); }
 
 @media (max-width: 860px) {
-  .hero-grid, .pair, .principles dl { grid-template-columns: 1fr; }
+  .hero-grid, .pair, .principles dl, .nw-cols { grid-template-columns: 1fr; }
   .hero-grid { gap: 20px; }
   .facts { grid-template-columns: 1fr 1fr; }
   .facts div:nth-child(3) { border-left: 0; }

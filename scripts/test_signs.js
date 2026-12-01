@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Tests for ui/aegismesh/signs.js with synthetic hands and faces: a 3-D hand model posed,
+// Tests for ui/nexward/signs.js with synthetic hands and faces: a 3-D hand model posed,
 // rotated, scaled, mirrored (left hands), jittered and projected like a webcam would see it,
 // and blendshape streams for faces. Run: node scripts/test_signs.js  (exit 1 on failure)
 "use strict";
 const path = require("path");
-const S = require(path.join(__dirname, "..", "ui", "aegismesh", "signs.js"));
+const S = require(path.join(__dirname, "..", "ui", "nexward", "signs.js"));
 
 let failures = 0;
 function check(name, ok, detail = "") {

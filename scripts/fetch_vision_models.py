@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Vendor the on-device runtimes used by AegisMesh: vision (signs, expressions) and the 3D viewer.
+"""Vendor the on-device runtimes used by NexWard: vision (signs, expressions) and the 3D viewer.
 
     python scripts/fetch_vision_models.py [--check]
 
 Downloads Google MediaPipe Tasks Vision (Apache-2.0) and its hand and face landmark models into
-ui/aegismesh/vendor/mediapipe/, and three.js (MIT) for the 3D wearable viewer into
-ui/aegismesh/vendor/three/, verifying every file against a pinned SHA-256. The app embeds them
+ui/nexward/vendor/mediapipe/, and three.js (MIT) for the 3D wearable viewer into
+ui/nexward/vendor/three/, verifying every file against a pinned SHA-256. The app embeds them
 at build time and runs them locally in its webview: no camera frame, landmark or usage
 statistic ever leaves the device (the console page also blocks all off-device connections).
 The folder is git-ignored; CI runs this before building. --check only verifies what is there.
@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VENDOR = ROOT / "ui" / "aegismesh" / "vendor"
+VENDOR = ROOT / "ui" / "nexward" / "vendor"
 VERSION = "1.2.2"
 PACKAGE_URL = f"https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-{VERSION}.tgz"
 MODELS = "https://storage.googleapis.com/mediapipe-models"

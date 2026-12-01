@@ -4456,6 +4456,7 @@ dependencies = [
  "the-nex-core",
  "ureq",
  "url",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

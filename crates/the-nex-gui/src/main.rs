@@ -5,6 +5,8 @@ mod appearance;
 mod assistant;
 #[cfg(target_os = "macos")]
 mod camera;
+// sprint F6: thenex:// link on Windows
+mod deeplink;
 mod filecheck;
 #[cfg(target_os = "macos")]
 mod menubar;
@@ -1250,6 +1252,11 @@ async fn aegismesh(op: String, request: serde_json::Value) -> Result<serde_json:
 }
 
 fn main() {
+    // sprint F6: thenex:// link on Windows (an open copy comes forward; other links do nothing)
+    #[cfg(windows)]
+    if deeplink::handled_before_start() {
+        return;
+    }
     if admin::relaunch_if_wanted() {
         return;
     }
@@ -1322,6 +1329,9 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("failed to start The Nex desktop app");
+    // sprint F6: thenex:// link on Windows
+    #[cfg(windows)]
+    deeplink::listen(app.handle().clone());
     app.run(|_app, _event| {
         #[cfg(target_os = "macos")]
         menubar::on_run_event(_app, &_event);

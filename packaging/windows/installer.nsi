@@ -29,6 +29,8 @@ SetCompressor /SOLID lzma
 !define UNINSTALLER "Uninstall The Nex.exe"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\TheNex"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
+; sprint F6: thenex:// link on Windows (the website's "Open The Nex" button)
+!define URLKEY "Software\Classes\thenex"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -181,6 +183,13 @@ Section "The Nex" SecMain
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoRepair" 1
 
+  ; sprint F6: thenex:// link on Windows. The link only brings the window forward; the app
+  ; ignores any address that is not one of its few fixed ones (deeplink.rs).
+  WriteRegStr HKLM "${URLKEY}" "" "URL:The Nex"
+  WriteRegStr HKLM "${URLKEY}" "URL Protocol" ""
+  WriteRegStr HKLM "${URLKEY}\DefaultIcon" "" "$INSTDIR\icon.ico"
+  WriteRegStr HKLM "${URLKEY}\shell\open\command" "" '"$INSTDIR\the-nex-gui.exe" "%1"'
+
   ; Tray icon for the person installing (later sign-ins start it from the Run key).
   ${IfNot} ${Silent}
     Exec '"$WINDIR\explorer.exe" "$INSTDIR\The Nex Tray.lnk"'
@@ -216,6 +225,8 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\The Nex"
   Delete "$DESKTOP\The Nex.lnk"
   DeleteRegKey HKLM "${UNINSTKEY}"
+  ; sprint F6: thenex:// link on Windows
+  DeleteRegKey HKLM "${URLKEY}"
 
   ; Removed only if empty: logs, settings and quarantined files are kept on purpose.
   RMDir "$INSTDIR"

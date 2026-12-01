@@ -25,6 +25,8 @@ pub const THREAT_TYPE: &str = "SCRIPT_SUSPECT";
 pub const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
 /// Checking one script stops after this long; what was found by then still counts.
 pub const TIME_BUDGET: Duration = Duration::from_secs(2);
+/// How much of a `.js` file is read to find Windows Script Host markers before the rest is read.
+const JS_MARKER_BYTES: u64 = 64 * 1024;
 /// A script is reported from this total weight on.
 pub const FLAG_SCORE: u32 = 60;
 /// The same script content at the same place is reported once in this window (a watcher sees
@@ -183,9 +185,10 @@ const RUNNERS: &[&str] = &[
     "| pwsh",
     "exec(",
     "eval(",
-    "execute(",
-    "executeglobal",
 ];
+/// VBScript's own "run this text as code" statements. Kept apart from [`RUNNERS`] so a database
+/// call such as Python's `cursor.execute(` never counts as running code.
+const VBS_RUNNERS: &[&str] = &["execute", "executeglobal"];
 const DECODERS: &[&str] = &[
     "frombase64string",
     "base64 -d",
@@ -466,11 +469,19 @@ pub const RULES: &[Rule] = &[
         except: &[],
     },
     Rule {
+        id: "decode_and_run_vbs",
+        reason: "decodes hidden text and then runs it",
+        pattern: Pattern::Anywhere(&[DECODERS, VBS_RUNNERS]),
+        weight: 45,
+        kinds: VBS | HTA,
+        except: &[],
+    },
+    Rule {
         id: "encoded_command",
         reason: "starts PowerShell with a scrambled (encoded) command",
         pattern: Pattern::Line(&[
             &["powershell", "pwsh"],
-            &["-encodedcommand", "-enc", "-ec", "-en"],
+            &["-encodedcommand", "-enc", "-ec", "-en", "-e"],
         ]),
         weight: 40,
         kinds: ANY,
@@ -823,14 +834,24 @@ pub fn inspect_text(kind: ScriptKind, text: &str, deadline: Instant) -> Verdict 
 pub fn inspect_file(path: &Path) -> Option<Verdict> {
     let kind = ScriptKind::from_path(path)?;
     let deadline = Instant::now() + TIME_BUDGET;
-    let file = quarantine::open_nofollow(path).ok()?;
+    let mut file = quarantine::open_nofollow(path).ok()?;
     let size = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut bytes = Vec::new();
-    file.take(MAX_READ_BYTES).read_to_end(&mut bytes).ok()?;
-    let text = decode(&bytes)?;
-    if !kind.confirm(path, &text.to_ascii_lowercase()) {
-        return None;
+    // sprint F11: a `.js` file is only a Windows script when its start says so, so web and
+    // Node code (node_modules) costs one small read, not a full one.
+    if kind == ScriptKind::JScript {
+        (&mut file)
+            .take(JS_MARKER_BYTES)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let head = decode(&bytes)?;
+        if !kind.confirm(path, &head.to_ascii_lowercase()) {
+            return None;
+        }
     }
+    let rest = MAX_READ_BYTES.saturating_sub(bytes.len() as u64);
+    file.take(rest).read_to_end(&mut bytes).ok()?;
+    let text = decode(&bytes)?;
     let mut verdict = inspect_text(kind, &text, deadline);
     verdict.partial |= size > MAX_READ_BYTES;
     Some(verdict)
@@ -999,6 +1020,32 @@ mod tests {
 
         let py = format!("import base64\nexec(base64.b64decode('{}'))", blob());
         assert!(check(ScriptKind::Python, &py).flagged());
+    }
+
+    #[test]
+    fn a_database_call_is_not_running_decoded_code() {
+        // An ordinary Python app: an icon kept as base64 text, and a database call.
+        let py = format!(
+            "import base64, sqlite3\nICON = '{}'\ndata = base64.b64decode(ICON)\ncon = sqlite3.connect('app.db')\ncur = con.cursor()\ncur.execute('CREATE TABLE IF NOT EXISTS t (x)')\n",
+            blob()
+        );
+        let v = check(ScriptKind::Python, &py);
+        assert!(!v.flagged(), "{v:?}");
+        assert!(!ids(&v).contains(&"decode_and_run"), "{v:?}");
+        assert!(!ids(&v).contains(&"decode_and_run_vbs"), "{v:?}");
+
+        // VBScript's own Execute statements still count, in VBScript only.
+        let vbs = "Set sh = CreateObject(\"WScript.Shell\")\nsh.Run \"certutil -decode a.txt b.txt\", 0, True\nExecuteGlobal CreateObject(\"Scripting.FileSystemObject\").OpenTextFile(\"b.txt\").ReadAll";
+        assert!(ids(&check(ScriptKind::VbScript, vbs)).contains(&"decode_and_run_vbs"));
+        assert!(!ids(&check(ScriptKind::Python, vbs)).contains(&"decode_and_run_vbs"));
+    }
+
+    #[test]
+    fn the_short_encoded_command_switch_counts() {
+        let bat = "powershell -nop -w hidden -e SQBFAFgA";
+        assert!(ids(&check(ScriptKind::Batch, bat)).contains(&"encoded_command"));
+        let plain = "powershell -ExecutionPolicy Bypass -File build.ps1 -Environment test";
+        assert!(!ids(&check(ScriptKind::Batch, plain)).contains(&"encoded_command"));
     }
 
     #[test]
@@ -1190,6 +1237,36 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_js_file_is_read_in_full_only_when_its_start_is_a_windows_script() {
+        let dir = temp_dir("js");
+        let node = dir.join("app.js");
+        fs::write(
+            &node,
+            "const fs = require('fs');\nconsole.log('vssadmin delete shadows');\n",
+        )
+        .unwrap();
+        assert!(inspect_file(&node).is_none());
+
+        let wsh = dir.join("job.js");
+        fs::write(
+            &wsh,
+            "var sh = new ActiveXObject('WScript.Shell');\nsh.Run('vssadmin delete shadows /all /quiet', 0);\n",
+        )
+        .unwrap();
+        let v = inspect_file(&wsh).unwrap();
+        assert!(v.flagged(), "{v:?}");
+
+        // Known limit: a marker that only appears after the first 64 KiB is not looked for.
+        let mut late = "// filler comment line for the size test\n"
+            .repeat((JS_MARKER_BYTES as usize / 38) + 100);
+        late.push_str("var sh = new ActiveXObject('WScript.Shell');\n");
+        let late_path = dir.join("late.js");
+        fs::write(&late_path, &late).unwrap();
+        assert!(inspect_file(&late_path).is_none());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

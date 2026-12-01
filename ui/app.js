@@ -477,7 +477,7 @@ const ENGINE_NAMES = [
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
   // sprint F11: script and document check (extra, report-only; not counted in the five)
-  ["script_doc_check", "Script and document check", "Reads scripts (PowerShell, batch, VBScript, shell, Python, AppleScript) and tells you when one looks like it hides commands, switches off security, steals passwords or downloads and runs things. It only reports: it never stops, moves or deletes anything. Off until you switch it on.", "script content inspection (script_check)"],
+  ["script_doc_check", "Script and document check", "Reads scripts (PowerShell, batch, VBScript, shell, Python, AppleScript) and tells you when one looks like it hides commands, switches off security, steals passwords or downloads and runs things. It only reports: it never stops, moves or deletes anything. Documents (Office files, PDFs): not active yet. Off until you switch it on.", "script content inspection (script_check)"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */

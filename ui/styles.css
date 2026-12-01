@@ -714,3 +714,11 @@ a.btn { text-decoration: none; }
   .engine-tiles { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .dial-fill, .engine-tile, .qa { transition: none; } }
+/* sprint F9: scan a folder or drive */
+.folder-scan { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.folder-scan label { width: 100%; font-size: 12px; color: var(--muted); }
+.folder-scan input { flex: 1 1 180px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.folder-scan p { width: 100%; margin: 4px 0 0; font-size: 12px; }
+.folder-scan p[data-tone="red"] { color: var(--red); }
+.folder-scan p[data-tone="amber"] { color: var(--amber); }
+.folder-scan ul { width: 100%; margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }

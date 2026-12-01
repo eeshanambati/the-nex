@@ -181,8 +181,19 @@
               <div class="quick-actions" role="group" aria-label="Quick actions">
                 <button class="qa" type="button" data-run="quick-scan"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span>Quick Scan</span></button>
                 <button class="qa" type="button" data-run="full-scan"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Full Scan</span></button>
+                <!-- sprint F9: scan a folder or drive -->
+                <button class="qa" type="button" id="folder-scan-open" aria-controls="folder-scan" title="Check one folder or drive you choose. Reports only: nothing is moved."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Scan a folder or drive</span></button>
                 <button class="qa" type="button" data-goto="startup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg><span>Startup list</span></button>
                 <button class="qa" type="button" data-goto="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span>Activity</span></button>
+              </div>
+              <!-- sprint F9: scan a folder or drive -->
+              <div class="folder-scan" id="folder-scan" hidden>
+                <label for="folder-scan-path">Full path of a folder or drive</label>
+                <input id="folder-scan-path" type="text" spellcheck="false" autocomplete="off" maxlength="4096" placeholder="C:\Users\you\Downloads  or  /Users/you/Downloads">
+                <button class="btn btn-small" id="folder-scan-go" type="button">Scan</button>
+                <button class="btn btn-small" id="folder-scan-stop" type="button" hidden>Stop</button>
+                <p id="folder-scan-status" role="status">Report only: nothing is moved or deleted.</p>
+                <ul id="folder-scan-findings"></ul>
               </div>
             </section>
           </div>
@@ -539,6 +550,7 @@
   <script src="report.js"></script>
   <script src="summary.js"></script>
   <script src="filecheck.js"></script>
+  <script src="folderscan.js"></script><!-- sprint F9: scan a folder or drive -->
   <script src="startup.js"></script>
   <script src="setup.js"></script>
   <script src="app.js"></script>

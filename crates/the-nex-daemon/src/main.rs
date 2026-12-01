@@ -60,6 +60,7 @@ fn main() -> ExitCode {
         Mode::RearmCanaries => rearm_canaries(&args),
         Mode::ScanFile(target) => scan_file(target, &args),
         Mode::CheckFile(target) => check_file(target, &args),
+        Mode::ScanFolder(target) => scan_folder(target, &args), // sprint F9: scan a folder or drive
         Mode::ListStartup => list_startup(&args),
         Mode::Notifier => {
             platform::detach_console();
@@ -422,6 +423,23 @@ fn check_file(target: &Path, args: &CliArgs) -> ExitCode {
     let result = the_nex_core::check_file::check(&cfg, &scanner, target);
     println!("{}", serde_json::to_string(&result).unwrap_or_default());
     ExitCode::SUCCESS
+}
+
+/// sprint F9: scan a folder or drive. Report only; one JSON line per progress step, then the
+/// report (see the_nex_core::custom_scan). Run by the app with the person's own rights.
+fn scan_folder(target: &Path, args: &CliArgs) -> ExitCode {
+    logger::init_without_file(false);
+    let mut cfg = AppConfig::from_cli(args);
+    if let Err(e) = cfg.load_known_bad() {
+        eprintln!("known-malware list not used: {e}");
+    }
+    let scanner = BinaryAiScanner::load(&cfg.model_path).with_max_scan_bytes(cfg.max_ai_scan_bytes);
+    let mut out = std::io::stdout().lock();
+    if the_nex_core::custom_scan::run_and_print(&cfg, &scanner, target, &mut out) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    }
 }
 
 /// Read-only: one JSON document of everything that starts by itself, each item judged. Never

@@ -4,6 +4,8 @@ pub mod bin_ai;
 pub mod canary;
 pub mod check_file;
 pub mod config;
+// sprint F9: scan a folder or drive
+pub mod custom_scan;
 pub mod engine;
 pub mod host;
 pub mod known_bad;

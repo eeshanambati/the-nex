@@ -46,6 +46,7 @@ Modes:
   --scan-file <PATH>        explain the binary AI verdict for PATH (a file, a folder or
                             @list.txt); prints JSON lines and never changes anything
   --check-file <PATH>       check one file with every engine and print one JSON line; read-only
+  --scan-folder <FOLDER>    scan one folder or drive, report only; prints JSON lines
   --list-startup            list what starts by itself (launch items, Run keys) and judge each one;
                             prints one JSON document and never changes anything
   --restore <ID>          restore a quarantined file by its quarantine ID
@@ -152,6 +153,8 @@ pub enum Mode {
     RearmCanaries,
     ScanFile(PathBuf),
     CheckFile(PathBuf),
+    /// sprint F9: scan a folder or drive (report only).
+    ScanFolder(PathBuf),
     ListStartup,
     Restore(String),
     Delete(String),
@@ -247,6 +250,8 @@ where
             "--delete" => Some(Mode::Delete(take_value(&mut iter, "--delete")?)),
             "--scan-file" => Some(Mode::ScanFile(take_path(&mut iter, "--scan-file")?)),
             "--check-file" => Some(Mode::CheckFile(take_path(&mut iter, "--check-file")?)),
+            // sprint F9: scan a folder or drive
+            "--scan-folder" => Some(Mode::ScanFolder(take_path(&mut iter, "--scan-folder")?)),
             "--list-startup" => Some(Mode::ListStartup),
             "--startup-dir" => {
                 startup_dir = Some(take_path(&mut iter, "--startup-dir")?);

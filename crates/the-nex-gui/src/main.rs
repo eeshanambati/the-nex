@@ -6,6 +6,7 @@ mod assistant;
 #[cfg(target_os = "macos")]
 mod camera;
 mod filecheck;
+mod folderscan; // sprint F9: scan a folder or drive
 #[cfg(target_os = "macos")]
 mod menubar;
 #[cfg(target_os = "macos")]
@@ -1287,6 +1288,8 @@ fn main() {
             untrust_work_folder,
             suggest_work_folders,
             filecheck::drop_is_never_scan,
+            folderscan::folder_scan_start, // sprint F9: scan a folder or drive
+            folderscan::folder_scan_cancel, // sprint F9: scan a folder or drive
             verify_canaries,
             install_service,
             uninstall_service,

@@ -491,6 +491,8 @@ mod tests {
     #[test]
     fn plain_names_for_settings() {
         assert_eq!(setting_name("canary_enabled"), "Ransomware tripwire");
+        // The pop-up title for a tamper alert uses the plain name too.
+        assert_eq!(quarantine::plain_threat(EVENT), "Protection changed");
         assert_eq!(
             setting_name("usb_check_enabled"),
             "Setting usb check enabled"

@@ -182,6 +182,7 @@ pub fn plain_threat(threat_type: &str) -> &str {
         "LOTL_SCRIPT" => "Dangerous command",
         "RANSOMWARE_CANARY" => "Ransomware alarm",
         "RANSOMWARE_SUSPECT" => "Possible ransomware",
+        "PROTECTION_CHANGED" => "Protection changed", // sprint F15: Protection changed
         other => other,
     }
 }

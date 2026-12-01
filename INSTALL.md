@@ -63,6 +63,7 @@ yet (those are a simulation in the app).
 1. Download **NexWardSetup.exe** from the same release.
 2. Double-click it. It installs for your account only and adds **NexWard** to the Start menu.
    "Windows protected your PC"? Click **More info → Run anyway** (it is not code-signed yet).
+   If **Smart App Control** is turned on, Windows blocks it completely, as it does The Nex.
 3. Windows may ask to allow NexWard: choose **Private networks**.
 
 **macOS (Apple Silicon)**

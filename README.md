@@ -61,7 +61,7 @@ What it never does:
 - It does not work with real rings, bracelets or clothing tags, or over Bluetooth: those wearables
   are a simulation in the app.
 - It cannot guarantee delivery: both computers must be on, awake and on the same network, and
-  school or public Wi-Fi often blocks this. Other devices on the network can see that something
+  school or public Wi-Fi can block this. Other devices on the network can see that something
   is sent, but cannot read it.
 - Its encryption is the project's own design and has not been checked by an outside expert.
 

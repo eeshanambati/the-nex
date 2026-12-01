@@ -396,6 +396,32 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Made by `scripts/sign_hash_list.py` (its RFC 8032 code) with the TEST-ONLY seed: one
+    /// entry, the stand-in file "listed.txt", created 1_795_000_000. Proves tool and product agree.
+    const PYTHON_SIGNED_HEX: &str = "4e45584b4253010057e7f3fefdb13c568643d1b3159ca421c526c455b0727e45f89fc45c028d855cd992bb0f4edc7e0645d1bbbaa328470b742da1e27f77105853f4c4cfab98d10e4e45584b420100000100000000000000c086fd6a000000004dbbe9916f9ca3c8e1322ef0a66107feff307d35a4599f729033a158ed8042cc5603334fc51d94d7642c294e8485b6b6";
+    const TEST_ONLY_PUBLIC_HEX: &str =
+        "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12";
+
+    #[test]
+    fn a_list_signed_by_the_python_tool_is_accepted() {
+        assert_eq!(
+            quarantine::to_hex(&public(TEST_ONLY_SEED)),
+            TEST_ONLY_PUBLIC_HEX
+        );
+        let dir = temp("python");
+        let cfg = AppConfig::for_base_dir(&dir.join("data"));
+        let bytes: Vec<u8> = (0..PYTHON_SIGNED_HEX.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&PYTHON_SIGNED_HEX[i..i + 2], 16).unwrap())
+            .collect();
+        let signed = put(&dir, "python.nexlist", &bytes);
+        let (_, listed) = harmless_digest(&dir, "listed.txt");
+        import_with_key(&cfg, &signed, &public(TEST_ONLY_SEED), Utc::now()).unwrap();
+        let list = load_installed_with(&cfg.base_dir, &public(TEST_ONLY_SEED)).unwrap();
+        assert!(list.contains(&listed));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_product_never_accepts_the_test_key() {
         let dir = temp("product");

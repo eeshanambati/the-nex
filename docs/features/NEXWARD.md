@@ -50,8 +50,9 @@ app's `defaults` call fails.
 - It never promises delivery: the page says when an alert was sent, never that it arrived. UDP can
   be lost, firewalls and Wi-Fi that isolates devices block it, and a computer that is asleep, off
   or on another network receives nothing.
-- It never sends anything over the internet, never writes the secret or alerts to disk and never
-  turns off a firewall.
+- It sends only to the local network and to the contact address the person typed (IPv4 only),
+  never to us or to any server; it never writes the secret or alerts to disk and never turns off
+  a firewall.
 
 ## Honest limits
 

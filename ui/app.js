@@ -24,7 +24,7 @@ const PAGE_SUBS = {
   canaries: "Hidden decoys that reveal ransomware the moment they change.",
   devices: "Every computer signed in to your account.",
   look: "Theme and wallpaper.",
-  nexward: "Silent SOS simulation: wearables, tap rhythms, emergency signs and the relay mesh.",
+  nexward: "Silent SOS: simulated wearables, tap rhythms, emergency signs and the relay mesh, plus a real alert to a paired computer.",
 };
 
 function greeting() {

@@ -58,8 +58,10 @@ then drag TheNex.app to the Trash.
   you instead.
 - If you write code, trust your project folders in **Settings → Exceptions → Trusted work
   folders**: The Nex then reports what it finds there but never stops, moves or deletes it.
-- The **NexWard** page is a simulation: it never contacts anyone. Its camera watch asks for
-  camera access the first time; video stays on your device.
+- The **NexWard** page is mostly a simulation. Its Contact tab is real: once you pair two
+  computers and turn on "Send alerts", it sends an encrypted alert to the paired computer on the
+  same network. It never contacts emergency services. Its camera watch asks for camera access
+  the first time; video stays on your device.
 - Quarantined files can be restored from the **Quarantine** page.
 - Your wallpaper and theme are under **Settings → Appearance & Wallpaper**.
 

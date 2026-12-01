@@ -684,7 +684,7 @@ def startup_listing():
     problems = []
     if run.returncode != 0 or set(report) != {"items", "unreadable", "truncated"}:
         problems.append(f"bad answer: {run.stdout[:300]} {run.stderr[:300]}")
-    listed = [i for i in items if i.get("verdict") == "suspicious" and "known-malware list" in " ".join(i.get("reasons", []))]
+    listed = [i for i in items if i.get("verdict") == "suspicious" and "Known threats list" in " ".join(i.get("reasons", []))]
     if not listed or items[0].get("verdict") != "suspicious":
         problems.append(f"listed decoy not reported first: {items}")
     if not WINDOWS:

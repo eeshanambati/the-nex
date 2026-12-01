@@ -1629,11 +1629,10 @@ mod tests {
         g.baseline.insert((me, started));
         g.baseline_programs.insert(me, program.clone());
         assert!(g.still_running_as_at_start(me, &program));
-        let other_file = dir.join("other-program");
-        fs::write(&other_file, b"x").unwrap();
+        // Another program, as `exec` leaves it: another path and another file.
         let other = Program {
-            identity: platform::file_identity(&other_file),
-            path: Some(other_file),
+            path: Some(dir.join("other-program")),
+            identity: Some((u64::MAX, u64::MAX)),
         };
         assert!(!g.still_running_as_at_start(me, &other));
         let _ = fs::remove_dir_all(&dir);

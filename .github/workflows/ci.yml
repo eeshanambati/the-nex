@@ -68,12 +68,12 @@ jobs:
       - name: Fetch the vision runtime and test the sign recogniser
         run: |
           python scripts/fetch_vision_models.py
-          node scripts/test_signs.js
-          node scripts/test_report.js
-          node scripts/test_setup.js
-          node scripts/test_filecheck.js
-          node scripts/test_startup.js
-          node scripts/test_summary.js
+          # Every Node test; pwsh only fails a step on the last command's exit code, so each
+          # one is checked.
+          foreach ($test in Get-ChildItem scripts/test_*.js) {
+            node $test.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($test.Name) failed" }
+          }
 
       - name: cargo check
         id: check
@@ -280,12 +280,8 @@ jobs:
       - name: Fetch the vision runtime and test the sign recogniser
         run: |
           python scripts/fetch_vision_models.py
-          node scripts/test_signs.js
-          node scripts/test_report.js
-          node scripts/test_setup.js
-          node scripts/test_filecheck.js
-          node scripts/test_startup.js
-          node scripts/test_summary.js
+          # Every Node test (bash stops at the first that fails).
+          for test in scripts/test_*.js; do node "$test"; done
 
       - name: cargo check
         id: check

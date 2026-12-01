@@ -386,6 +386,50 @@ fn is_in_trusted_root(path: &Path) -> bool {
 }
 
 fn has_valid_authenticode(path: &Path) -> bool {
+    check_authenticode(path, false).0
+}
+
+/// The name of whoever signed `path` (the signing certificate's subject, as Windows shows it,
+/// for example "Ollama Inc."), when its embedded Authenticode signature is valid.
+pub fn signer_name(path: &Path) -> Option<String> {
+    check_authenticode(path, true).1
+}
+
+/// The signer's name from the state of a verification that succeeded.
+///
+/// # Safety
+/// `state` must be the state handle of a successful WinVerifyTrust call that is not closed yet.
+unsafe fn signer_of(state: windows_sys::Win32::Foundation::HANDLE) -> Option<String> {
+    use windows_sys::Win32::Security::Cryptography::{
+        CertGetNameStringW, CERT_NAME_SIMPLE_DISPLAY_TYPE,
+    };
+    use windows_sys::Win32::Security::WinTrust::{
+        WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
+    };
+    let provider = WTHelperProvDataFromStateData(state);
+    if provider.is_null() {
+        return None;
+    }
+    let signer = WTHelperGetProvSignerFromChain(provider, 0, 0, 0);
+    if signer.is_null() {
+        return None;
+    }
+    let cert = WTHelperGetProvCertFromChain(signer, 0);
+    if cert.is_null() || (*cert).pCert.is_null() {
+        return None;
+    }
+    let mut name = [0u16; 256];
+    let size = name.len() as u32;
+    let kind = CERT_NAME_SIMPLE_DISPLAY_TYPE;
+    let written = CertGetNameStringW((*cert).pCert, kind, 0, ptr::null(), name.as_mut_ptr(), size);
+    // The count includes the closing NUL.
+    let length = (written as usize).saturating_sub(1).min(name.len());
+    (length > 0).then(|| String::from_utf16_lossy(&name[..length]))
+}
+
+/// Verifies `path`'s embedded Authenticode signature; with `read_signer`, also reads who signed
+/// it. Returns whether it is valid, and the signer's name when asked and valid.
+fn check_authenticode(path: &Path, read_signer: bool) -> (bool, Option<String>) {
     let wide = to_wide(path.as_os_str());
     let mut file_info = WINTRUST_FILE_INFO {
         cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
@@ -413,13 +457,20 @@ fn has_valid_authenticode(path: &Path) -> bool {
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     // INVALID_HANDLE_VALUE as the window: never show UI.
     let no_ui = usize::MAX as *mut c_void;
-    // SAFETY: all pointers reference live, correctly laid out structures for the call;
-    // the CLOSE call releases the state allocated by VERIFY.
+    // SAFETY: all pointers reference live, correctly laid out structures for the call; the
+    // signer is read while the verified state is still open, and the CLOSE call releases the
+    // state allocated by VERIFY.
     unsafe {
         let status = WinVerifyTrust(no_ui, &mut action, (&mut data as *mut WINTRUST_DATA).cast());
+        let valid = status == 0;
+        let name = if valid && read_signer {
+            signer_of(data.hWVTStateData)
+        } else {
+            None
+        };
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         WinVerifyTrust(no_ui, &mut action, (&mut data as *mut WINTRUST_DATA).cast());
-        status == 0
+        (valid, name)
     }
 }
 
@@ -1713,6 +1764,18 @@ mod tray {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signer_name_reads_who_signed_a_file() {
+        // This test program and a missing file have no valid signature, so no signer.
+        assert_eq!(signer_name(&std::env::current_exe().unwrap()), None);
+        assert_eq!(signer_name(Path::new(r"C:\no\such\file.exe")), None);
+        // PowerShell 7 is installed, signed by Microsoft, on the build machines.
+        let pwsh = Path::new(r"C:\Program Files\PowerShell\7\pwsh.exe");
+        if pwsh.is_file() {
+            assert_eq!(signer_name(pwsh).as_deref(), Some("Microsoft Corporation"));
+        }
+    }
 
     #[test]
     fn path_keys_normalize() {

@@ -1,8 +1,9 @@
 # The Nex
 
-Local endpoint protection for Windows and macOS, written in Rust: a known-malware hash list,
-zip-bomb inspection before extraction, an on-device ONNX model for new executables,
-living-off-the-land process guard, and ransomware canary files, with a Tauri desktop dashboard.
+Local endpoint protection for Windows and macOS, written in Rust: a known-malware hash check (no
+list ships yet, see below), zip-bomb inspection before extraction, an on-device ONNX model for new
+executables, living-off-the-land process guard, and ransomware canary files, with a Tauri desktop
+dashboard and an assistant that chats through a local AI on the same computer.
 
 **To install it, see [INSTALL.md](INSTALL.md)**: one-click `TheNexSetup.exe` on Windows and
 `TheNex.pkg` on macOS, attached to each [release](../../releases).
@@ -74,7 +75,26 @@ address and 500 in total. The cap keeps a keyed code of the sender's address, ap
 reports, and an hourly job deletes codes older than 24 hours. Not included yet: the 14 feature numbers behind an AI verdict,
 which events do not record.
 
-## Everyday features (not released yet)
+## The assistant (Nex)
+
+A chat panel in the dashboard (`ui/bot.js`, `crates/the-nex-gui/src/assistant.rs`).
+
+- **Protection questions are answered from the app's own data, never by the AI:** am I
+  protected, the latest threats, quarantine, what a threat type means, this computer's specs.
+  It cannot change settings, scans or files, and refuses requests to.
+- **Everything else goes to a local AI** (Ollama on 127.0.0.1:11434): nothing typed leaves the
+  computer. Answers stream word by word, with Stop and New chat. The model is told this
+  computer's specs and load, the date, what The Nex does and a one-line protection summary;
+  when asked what is installed, the names of the installed programs that fit the question.
+  It never sees the event log or file names, and it has no tools: it can only write text.
+- **It sets itself up when the app opens:** The Nex downloads Ollama from ollama.com, installs
+  it for this person only if it is signed by Ollama ("Ollama Inc." on Windows, Apple team
+  3MU9H2V9Y9 on macOS), with no administrator prompt, then downloads the largest model that fits
+  the graphics memory, RAM and free disk (Llama 3.1 8B, Llama 3.2 3B or 1B, Qwen 2.5 0.5B).
+  Nothing is installed when the app runs as administrator; "Don't set up by itself" turns it
+  off. Not yet tried on a real computer: the silent Ollama install itself.
+
+## Everyday features (since 0.5.0)
 
 - **Always allow** (Activity, Quarantine): never flags one exact file again, matched by SHA-256,
   never by name or folder; one changed byte flags it again. Needs an administrator, because
@@ -340,7 +360,7 @@ file is missing is a fixed formula that still trusts signature blocks.
 real Windows programs, malware included; it contains no program files. `scripts/ember_eval.py`
 turns each row into our 14 features and scores it with the shipped model through the engine's
 own code. Results on the whole test split, the 0.4.1 model → the model
-trained with EMBER rows (not released yet): 538,877 programs from the last 12 weeks of the data
+trained with EMBER rows (shipped in 0.5.0): 538,877 programs from the last 12 weeks of the data
 (weekly files dated 22 September to 14 December 2024), 269,072 of them malware. The 0.4.1 model
 never trained on real malware. The new one trained on the 52 weeks before these, and its settings
 were chosen on the last 8 of those weeks. The split was not untouched before that: a feasibility

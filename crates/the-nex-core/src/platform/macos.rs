@@ -352,6 +352,14 @@ pub fn is_signed_by(path: &Path, vendor: &str) -> Option<bool> {
     })
 }
 
+/// Whether a valid Developer ID signature of the Apple team `team` (its Team ID, such as
+/// "3MU9H2V9Y9") signed it: another maker's valid signature does not do.
+pub fn is_signed_by_team(path: &Path, team: &str) -> bool {
+    let plain = !team.is_empty() && team.chars().all(|c| c.is_ascii_alphanumeric());
+    let rule = format!("-R=anchor apple generic and certificate leaf[subject.OU] = \"{team}\"");
+    plain && satisfies_requirement(path, &rule)
+}
+
 /// A Developer ID of Microsoft's own team: any other maker's must not do.
 const SIGNED_BY_MICROSOFT: &str =
     "-R=anchor apple generic and certificate leaf[subject.OU] = UBF8T346G9";
@@ -855,6 +863,17 @@ pub fn run_elevated_with_prompt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_named_team_signature_counts() {
+        // Apple's own tools are not signed by a Developer ID team, and odd team names are refused.
+        assert!(!is_signed_by_team(Path::new("/bin/ls"), "3MU9H2V9Y9"));
+        assert!(!is_signed_by_team(
+            Path::new("/bin/ls"),
+            "\" or anchor apple"
+        ));
+        assert!(!is_signed_by_team(Path::new("/no/such/app"), "3MU9H2V9Y9"));
+    }
 
     #[test]
     fn a_linked_downloads_or_desktop_is_never_followed() {

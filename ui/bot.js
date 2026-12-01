@@ -48,6 +48,7 @@
     MALWARE_AI_PROCESS: "The on-device AI model scored the image of a running program as malicious.",
     RANSOMWARE_CANARY: "A decoy file that nothing should touch was changed: the typical first sign of ransomware encrypting files.",
     RANSOMWARE_SUSPECT: "A program changed many files in a way that looks like ransomware.",
+    STARTUP_ADDED: "Startup change alerts saw something new set to start by itself (a Run key, the Startup folder, a launch agent or a crontab line). It is only a report: nothing was removed or turned off.", // sprint F14: startup change alerts
     QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
     QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
   };

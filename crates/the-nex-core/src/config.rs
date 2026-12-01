@@ -52,6 +52,9 @@ Modes:
   --delete <ID>             permanently delete a quarantined file by its quarantine ID
   --set <ENGINE>=<on|off>   toggle known_bad, zip_bomb, bin_ai, process_guard, canary or
                             dry_run
+  --set startup_watch=<on|off>
+                            startup change alerts: report new things that start by
+                            themselves (off unless set; never removes anything)
   --set scan_schedule=<off|daily|weekly>
                             run a report-only scan of Downloads and Desktop on a schedule
   --allow <SHA256>          never flag the one file with this SHA-256 again (needs
@@ -93,16 +96,19 @@ pub enum Engine {
     ProcessGuard,
     Canary,
     DryRun,
+    // sprint F14: startup change alerts
+    StartupWatch,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 6] = [
+    pub const ALL: [Engine; 7] = [
         Engine::KnownBad,
         Engine::ZipBomb,
         Engine::BinAi,
         Engine::ProcessGuard,
         Engine::Canary,
         Engine::DryRun,
+        Engine::StartupWatch, // sprint F14: startup change alerts
     ];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -115,6 +121,7 @@ impl Engine {
             "process_guard" | "lotl" | "process" => Some(Engine::ProcessGuard),
             "canary" | "canaries" => Some(Engine::Canary),
             "dry_run" | "dryrun" => Some(Engine::DryRun),
+            "startup_watch" | "startup_alerts" => Some(Engine::StartupWatch), // sprint F14: startup change alerts
             _ => None,
         }
     }
@@ -127,6 +134,7 @@ impl Engine {
             Engine::ProcessGuard => "process_guard",
             Engine::Canary => "canary",
             Engine::DryRun => "dry_run",
+            Engine::StartupWatch => "startup_watch", // sprint F14: startup change alerts
         }
     }
 }
@@ -422,6 +430,8 @@ pub struct RuntimeToggles {
     pub process_guard_enabled: bool,
     pub canary_enabled: bool,
     pub dry_run: bool,
+    /// sprint F14: startup change alerts (off by default; missing in older files: off).
+    pub startup_watch_enabled: bool,
     /// Missing in files from before the schedule existed: off.
     #[serde(deserialize_with = "schedule::lenient")]
     pub scan_schedule: ScanSchedule,
@@ -436,6 +446,7 @@ impl Default for RuntimeToggles {
             process_guard_enabled: true,
             canary_enabled: true,
             dry_run: false,
+            startup_watch_enabled: false, // sprint F14: startup change alerts
             scan_schedule: ScanSchedule::Off,
         }
     }
@@ -450,6 +461,7 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled,
             Engine::Canary => self.canary_enabled,
             Engine::DryRun => self.dry_run,
+            Engine::StartupWatch => self.startup_watch_enabled, // sprint F14: startup change alerts
         }
     }
 
@@ -461,6 +473,7 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled = enabled,
             Engine::Canary => self.canary_enabled = enabled,
             Engine::DryRun => self.dry_run = enabled,
+            Engine::StartupWatch => self.startup_watch_enabled = enabled, // sprint F14: startup change alerts
         }
     }
 
@@ -578,6 +591,7 @@ pub struct LiveToggles {
     process_guard: AtomicBool,
     canary: AtomicBool,
     dry_run: AtomicBool,
+    startup_watch: AtomicBool, // sprint F14: startup change alerts
     scan_schedule: AtomicU8,
     loaded_mtime: AtomicU64,
 }
@@ -591,6 +605,7 @@ impl LiveToggles {
             process_guard: AtomicBool::new(true),
             canary: AtomicBool::new(true),
             dry_run: AtomicBool::new(false),
+            startup_watch: AtomicBool::new(false), // sprint F14: startup change alerts
             scan_schedule: AtomicU8::new(0),
             loaded_mtime: AtomicU64::new(0),
         };
@@ -624,6 +639,9 @@ impl LiveToggles {
             .store(toggles.process_guard_enabled, Ordering::SeqCst);
         self.canary.store(toggles.canary_enabled, Ordering::SeqCst);
         self.dry_run.store(toggles.dry_run, Ordering::SeqCst);
+        // sprint F14: startup change alerts
+        self.startup_watch
+            .store(toggles.startup_watch_enabled, Ordering::SeqCst);
         self.scan_schedule
             .store(toggles.scan_schedule as u8, Ordering::SeqCst);
     }
@@ -640,6 +658,7 @@ impl LiveToggles {
             process_guard_enabled: self.process_guard.load(Ordering::SeqCst),
             canary_enabled: self.canary.load(Ordering::SeqCst),
             dry_run: self.dry_run.load(Ordering::SeqCst),
+            startup_watch_enabled: self.startup_watch.load(Ordering::SeqCst), // sprint F14: startup change alerts
             scan_schedule: self.scan_schedule(),
         }
     }

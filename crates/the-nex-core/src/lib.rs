@@ -16,5 +16,6 @@ pub mod scan_jobs;
 pub mod schedule;
 pub mod skiplist;
 pub mod startup;
+pub mod startup_watch; // sprint F14: startup change alerts
 pub mod status;
 pub mod zip_bomb;

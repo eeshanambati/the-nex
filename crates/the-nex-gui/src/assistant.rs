@@ -132,7 +132,9 @@ the way attacks use them. Ransomware decoys are hidden files that raise the alar
 changes them. Dry run makes The Nex only report, never stop or move anything. Suspicious files \
 are moved to Quarantine, where only the person can restore or delete them. Activity lists \
 everything The Nex noticed. Quick Scan checks Downloads and the Desktop; Full Scan looks at the \
-whole computer and only reports.";
+whole computer and only reports. \
+Startup change alerts (an extra check, off until turned on) report when something new starts by \
+itself and never remove anything.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Suggestion {

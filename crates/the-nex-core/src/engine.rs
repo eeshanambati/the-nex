@@ -1056,6 +1056,7 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
             last_requests = Instant::now();
             jobs.poll(&cfg, &scanner, &telemetry);
             scheduler.tick(&cfg, &jobs, &scanner, &telemetry);
+            crate::startup_watch::tick(&cfg); // sprint F14: startup change alerts
         }
         if last_settings.elapsed() >= SETTINGS_RELOAD_INTERVAL {
             last_settings = Instant::now();

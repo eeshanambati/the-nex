@@ -1768,6 +1768,24 @@ pub fn list(
     report
 }
 
+// sprint F14: startup change alerts
+/// What starts by itself, read but not judged (for `startup_watch`): nothing is inspected or
+/// run. The flag is true when something was left out (too many, or the time ran out).
+pub fn read_unjudged(cfg: &AppConfig, max_items: usize, total: Duration) -> (Vec<Candidate>, bool) {
+    let mut found = Found {
+        candidates: Vec::new(),
+        unreadable: Vec::new(),
+        truncated: false,
+        max_items,
+        deadline: Instant::now() + total,
+        skipped: Arc::clone(&cfg.skipped),
+    };
+    collect(&mut found, None);
+    let left_out = found.truncated || found.late();
+    let candidates = found.candidates.into_iter().map(|(_, c)| c).collect();
+    (candidates, left_out)
+}
+
 // ---- macOS: launchd and cron ----
 
 #[cfg(target_os = "macos")]

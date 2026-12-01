@@ -40,6 +40,7 @@ const TOGGLE_FIELDS = {
   process_guard: "process_guard_enabled",
   canary: "canary_enabled",
   dry_run: "dry_run",
+  startup_watch: "startup_watch_enabled", // sprint F14: startup change alerts
 };
 const RED_TYPES = new Set(["ZIP_BOMB", "RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT", "MALWARE_AI", "MALWARE_AI_PROCESS", "KNOWN_MALWARE"]);
 const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
@@ -59,6 +60,7 @@ const TYPE_LABELS = {
   QUARANTINE_DELETE: "Deleted",
   ALLOWLIST: "Always allowed",
   NEVER_SCAN: "Never scan",
+  STARTUP_ADDED: "New startup item", // sprint F14: startup change alerts
 };
 function typeLabel(type) {
   return TYPE_LABELS[type] || String(type || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -123,6 +125,7 @@ const TYPE_NOTES = {
   QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
   QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
   SCHEDULED_SCAN: "A scan The Nex started by itself on your schedule. It only reports what it finds and never moves or deletes anything.",
+  STARTUP_ADDED: "Something new was set to start by itself when the computer starts or you sign in. The Nex only tells you; it did not remove or turn off anything.", // sprint F14: startup change alerts
 };
 
 const $ = (id) => document.getElementById(id);
@@ -473,6 +476,8 @@ const ENGINE_NAMES = [
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
+  // sprint F14: startup change alerts (an extra, report-only check: not one of the five counted on Home)
+  ["startup_watch", "Startup change alerts", "Every few minutes, looks at what starts by itself and tells you when something new appears. Off until you turn it on. It never removes or turns off anything.", "startup persistence watch (startup_watch)"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */

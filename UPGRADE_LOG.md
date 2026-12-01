@@ -25,6 +25,7 @@
 - 11:22 F2 merged: app works without an account (sign-in skippable, no Supabase calls while signed out), reset email sent but the code step labelled not active yet, deletion request whose server function is repo files only (not deployed), calmer sync; ui/, docs/ and scripts/ only, no Rust, no conflicts, Node tests 13/13, fmt ok
 - 11:24 F3 merged: Known threats check shows "Not active yet: no threat list installed" everywhere until a list is installed (shared ui/knownlist.js; small Rust hunks in assistant.rs, menubar.rs, summary.rs not compiled here, CI not seen yet), CI runs every Python self-test and fails on an unlisted #[ignore] test, no conflicts, Node tests 14/14, Python self-tests 5/5, fmt ok
 - 11:25 F6 merged: installer registers thenex:// on Windows and a new deeplink.rs accepts only thenex://open, overview, activity or settings, bringing an open copy forward instead of a second dashboard (Rust not compiled here, CI for d1c1f0a not seen yet, link never clicked on a real Windows PC), scripts/test_deeplink.js, no conflicts, Node tests 15/15, fmt ok
+- 11:29 F18 merged: ransomware safety copies core module safety_copies.rs (opt-in, size-capped, restore asks first and never overwrites; not active yet: no setting, screen or schedule calls it; CI run 46584173809 on sprint/F18 green per builder, overall status only), lib.rs conflict with F10 resolved keeping both module lines, Rust not compiled here, Node tests 15/15, fmt ok
 
 Branch `upgrade/real-antivirus`.
 

@@ -49,4 +49,11 @@ assert.ok(/pub const EVENT: &str = "USB_DRIVE_CHECK"/.test(removable), "same typ
 assert.ok(/dry_run: true,\s*quiet_events: true/.test(removable), "runs report-only");
 assert.ok(/MAX_FILES: u64 = \d/.test(removable) && /MAX_TIME: Duration/.test(removable), "bounded");
 
+// Honest headline: a drive that could not be read, or was only partly checked, is never "clean".
+assert.ok(/it could not be read, so nothing was checked/.test(removable), "unreadable drive wording");
+assert.ok(/part of the drive was checked/.test(removable), "partly checked wording");
+// Quiet on a clean drive: only a finding raises a pop-up (Severity above Low); "worth a look"
+// names alone stay an Activity entry.
+assert.ok(!/Severity::Medium/.test(removable), "no pop-up for names that are only worth a look");
+
 console.log("test_removable: all passed");

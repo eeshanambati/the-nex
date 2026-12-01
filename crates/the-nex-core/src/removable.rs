@@ -63,13 +63,39 @@ pub struct Volume {
 
 /// What changed between two looks at the drives: (arrived, left). A drive that moved to another
 /// letter counts as left and arrived; one whose identity changed under the same letter (a card
-/// swapped in a reader) too.
+/// swapped in a reader) too. Drives are compared by where they are mounted and their identity
+/// only, so renaming a drive's label is not a new arrival.
 pub fn diff(before: &[Volume], after: &[Volume]) -> (Vec<Volume>, Vec<Volume>) {
-    let old: BTreeSet<&Volume> = before.iter().collect();
-    let new: BTreeSet<&Volume> = after.iter().collect();
-    let arrived = new.difference(&old).map(|v| (*v).clone()).collect();
-    let left = old.difference(&new).map(|v| (*v).clone()).collect();
+    fn keys(volumes: &[Volume]) -> BTreeSet<(&Path, &str)> {
+        volumes
+            .iter()
+            .map(|v| (v.root.as_path(), v.id.as_str()))
+            .collect()
+    }
+    let old = keys(before);
+    let new = keys(after);
+    let arrived = after
+        .iter()
+        .filter(|v| !old.contains(&(v.root.as_path(), v.id.as_str())))
+        .cloned()
+        .collect();
+    let left = before
+        .iter()
+        .filter(|v| !new.contains(&(v.root.as_path(), v.id.as_str())))
+        .cloned()
+        .collect();
     (arrived, left)
+}
+
+/// Waits about one [`POLL_INTERVAL`] in short steps, so a stopping service is not held up.
+fn wait_unless_stopping(shutdown: &AtomicBool) {
+    const STEPS: u32 = 10;
+    for _ in 0..STEPS {
+        if shutdown.load(Ordering::SeqCst) {
+            return;
+        }
+        thread::sleep(POLL_INTERVAL / STEPS);
+    }
 }
 
 /// Identity of a Windows volume from its serial number (the same whatever letter it gets).
@@ -198,8 +224,35 @@ pub fn keep_going(
     }
 }
 
-/// The plain-words headline of one check.
-pub fn summary_line(files: u64, threats: usize, notes: usize, stop: Option<Stop>) -> String {
+/// `n` with thousands separators, for plain-words text ("2,000").
+fn with_commas(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The plain-words headline of one check. `truncated`: the file limit was reached, so only part
+/// of the drive was checked. `unreadable`: the drive (or part of it) could not be opened. Neither
+/// is ever reported as a plain "nothing found".
+pub fn summary_line(
+    files: u64,
+    threats: usize,
+    notes: usize,
+    stop: Option<Stop>,
+    truncated: bool,
+    unreadable: bool,
+) -> String {
+    if unreadable && files == 0 && threats == 0 {
+        return "Checked your USB drive: it could not be read, so nothing was checked".to_string();
+    }
+    // The scan counts the file that went over the limit too; report what was actually checked.
+    let files = files.min(MAX_FILES);
     let files_word = if files == 1 { "file" } else { "files" };
     let mut line = if threats > 0 {
         format!("Checked your USB drive: {files} {files_word}, {threats} threat(s) found")
@@ -208,6 +261,15 @@ pub fn summary_line(files: u64, threats: usize, notes: usize, stop: Option<Stop>
     } else {
         format!("Checked your USB drive: {files} {files_word}, nothing found")
     };
+    if truncated {
+        line.push_str(&format!(
+            " (stopped at {} files; part of the drive was checked)",
+            with_commas(MAX_FILES)
+        ));
+    }
+    if unreadable {
+        line.push_str(" (part of the drive could not be read)");
+    }
     match stop {
         Some(Stop::Gone) => line.push_str(" (the drive was taken out before the end)"),
         Some(Stop::TimeUp) => {
@@ -482,7 +544,10 @@ pub fn run(
     let mut drives = Drives::default();
     let mut known: Option<Vec<Volume>> = None;
     while !shutdown.load(Ordering::SeqCst) {
-        thread::sleep(POLL_INTERVAL);
+        wait_unless_stopping(&shutdown);
+        if shutdown.load(Ordering::SeqCst) {
+            break;
+        }
         if !cfg.engine_enabled(Engine::Removable) {
             // Off: nothing is looked at, and what is plugged in when it is turned on is not new.
             known = None;
@@ -571,17 +636,19 @@ pub fn check_volume(
         report.findings.len(),
         notes.len(),
         stop,
+        report.truncated,
+        !report.unreadable.is_empty(),
     );
     let listed: Vec<String> = notes
         .iter()
         .map(|(name, kind)| format!("{name} ({})", kind.plain()))
         .collect();
-    let severity = if !report.findings.is_empty() {
-        Severity::High
-    } else if !notes.is_empty() {
-        Severity::Medium
-    } else {
+    // Only a finding raises a pop-up. "Worth a look" names (programs, shortcuts, archives on an
+    // ordinary stick) stay an Activity entry, so a clean drive is quiet every time it is plugged in.
+    let severity = if report.findings.is_empty() {
         Severity::Low
+    } else {
+        Severity::High
     };
     let label = if volume.label.is_empty() {
         volume.root.display().to_string()
@@ -657,6 +724,14 @@ mod tests {
         let (arrived, left) = diff(&[old.clone()], &[new.clone()]);
         assert_eq!(arrived, vec![new]);
         assert_eq!(left, vec![old]);
+    }
+
+    #[test]
+    fn a_renamed_drive_is_not_a_new_arrival() {
+        let before = vol("E:\\", &windows_key(1));
+        let mut after = before.clone();
+        after.label = "HOLIDAY".to_string();
+        assert_eq!(diff(&[before], &[after]), (vec![], vec![]));
     }
 
     #[test]
@@ -786,16 +861,39 @@ mod tests {
     #[test]
     fn summary_lines_are_plain() {
         assert_eq!(
-            summary_line(12, 0, 0, None),
+            summary_line(12, 0, 0, None, false, false),
             "Checked your USB drive: 12 files, nothing found"
         );
         assert_eq!(
-            summary_line(1, 0, 0, None),
+            summary_line(1, 0, 0, None, false, false),
             "Checked your USB drive: 1 file, nothing found"
         );
-        assert!(summary_line(5, 2, 0, None).contains("2 threat(s) found"));
-        assert!(summary_line(5, 0, 3, None).contains("3 thing(s) worth a look"));
-        assert!(summary_line(5, 0, 0, Some(Stop::TimeUp)).contains("part of the drive"));
+        assert!(summary_line(5, 2, 0, None, false, false).contains("2 threat(s) found"));
+        assert!(summary_line(5, 0, 3, None, false, false).contains("3 thing(s) worth a look"));
+        assert!(
+            summary_line(5, 0, 0, Some(Stop::TimeUp), false, false).contains("part of the drive")
+        );
+        // The file limit was reached: the real count, and it says only part was checked.
+        let truncated = summary_line(MAX_FILES + 1, 0, 0, None, true, false);
+        assert!(truncated.contains("2000 files"), "{truncated}");
+        assert!(!truncated.contains("2001"), "{truncated}");
+        assert!(truncated.contains("part of the drive"), "{truncated}");
+        assert!(truncated.contains("stopped at 2,000 files"), "{truncated}");
+        // A drive that could not be read is never called clean.
+        let unreadable = summary_line(0, 0, 0, None, false, true);
+        assert!(!unreadable.contains("nothing found"), "{unreadable}");
+        assert_eq!(
+            unreadable,
+            "Checked your USB drive: it could not be read, so nothing was checked"
+        );
+    }
+
+    #[test]
+    fn thousands_are_written_plainly() {
+        assert_eq!(with_commas(0), "0");
+        assert_eq!(with_commas(999), "999");
+        assert_eq!(with_commas(2_000), "2,000");
+        assert_eq!(with_commas(1_234_567), "1,234,567");
     }
 
     #[test]

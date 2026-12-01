@@ -9,7 +9,7 @@
   <meta property="og:title" content="The Nex: security that treats people as people">
   <meta property="og:description" content="Protection from harmful files for Windows and Mac. Everything is checked on your own computer, and every warning tells you why.">
   <title>The Nex</title>
-  <meta name="description" content="Protection from harmful files for Windows and Mac. Everything is checked on your own computer, and nothing is uploaded.">
+  <meta name="description" content="Protection from harmful files for Windows and Mac. Everything is checked on your own computer, and your files are never uploaded.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
@@ -93,7 +93,7 @@
           <figcaption>The Nex: what it is, why it was flagged, what happened, and your choice.</figcaption>
         </figure>
       </div>
-      <p class="evidence"><strong>70.2%</strong> <span>of Chrome's security warnings were clicked straight through in a study of 25 million warnings. Warnings people don't understand get ignored. <a href="https://www.usenix.org/conference/usenixsecurity13/technical-sessions/paper/akhawe" rel="noopener noreferrer">Akhawe &amp; Felt, USENIX Security 2013</a></span></p>
+      <p class="evidence"><strong>70.2%</strong> <span>of Chrome's website certificate (SSL) warnings were clicked straight through, in a field study of over 25 million browser warnings. A warning only helps if people understand it. Source: <a href="https://www.usenix.org/conference/usenixsecurity13/technical-sessions/presentation/akhawe" rel="noopener noreferrer">Akhawe &amp; Felt, USENIX Security 2013</a></span></p>
     </section>
 
     <section class="wrap principles" aria-labelledby="diff">
@@ -103,7 +103,7 @@
         <div><dt>Your computer, your data</dt><dd>Many protection tools send your files, or fingerprints of them, to a company to be judged. The Nex does not. Its protection works without an account and without the internet. The app's window asks you to sign in.</dd></div>
         <div><dt>Everything can be undone</dt><dd>Suspicious files are moved somewhere safe, never deleted on their own. You can put any of them back after entering your computer's password.</dd></div>
         <div><dt>People decide</dt><dd>Each protection has its own switch. Once signed in, you can see all your computers in one place and start a scan on another one.</dd></div>
-        <div><dt>Say what it can't do</dt><dd>It makes mistakes. In our tests it wrongly flagged about 1 in 175 safe programs from apps it had never seen. That is how often it is wrong about safe programs, not how much harmful software it catches. No independent lab has tested it.</dd></div>
+        <div><dt>Say what it can't do</dt><dd>It makes mistakes. In our own tests the New program check (AI) wrongly flagged about 1 in 175 safe Windows programs (0.57%) from apps it had not learned from. On a public research set of safe Windows programs without a maker's signature (EMBER2024) it flagged about 1 in 45 (2.2%). On Windows, programs with a valid maker's signature are not judged by the AI. These numbers say how often it is wrong about safe programs, not how much harmful software it catches. They were measured before release on Windows programs only, and the released AI is trained again by our automatic build, so it can differ slightly. No independent lab has tested it. <a href="https://github.com/eeshanambati/the-nex/blob/v0.5.0/README.md#binary-ai" rel="noopener noreferrer">How we measured (README.md, "Binary AI")</a></dd></div>
         <div><dt>Quiet by default</dt><dd>No ads, no cookies and no visitor statistics. The app speaks up when something needs you and stays out of the way the rest of the time.</dd></div>
       </dl>
     </section>
@@ -112,12 +112,16 @@
       <div class="wrap">
         <h2 id="what">What it does</h2>
         <dl class="list">
-          <div><dt>Trick zip files</dt><dd>Some zip files are built to fill up your computer when opened. The Nex spots them before you open them.</dd></div>
-          <div><dt>New programs</dt><dd>When a new program from an unknown maker shows up, The Nex gives it a risk score and tells you why.</dd></div>
-          <div><dt>Ransomware</dt><dd>Ransomware locks your files and asks for money. The Nex puts out decoy files and warns you if something tampers with them.</dd></div>
-          <div><dt>Dangerous commands</dt><dd>It watches for hidden commands that attacks often use.</dd></div>
+          <div><dt>Compressed file check</dt><dd>Some zip files are built to fill up your computer when opened. The Nex spots them before you open them.</dd></div>
+          <div><dt>New program check (AI)</dt><dd>When a new program from an unknown maker shows up, The Nex gives it a risk score and tells you why.</dd></div>
+          <div><dt>Ransomware tripwire</dt><dd>Ransomware locks your files and asks for money. The Nex puts out decoy files and warns you if something tampers with them.</dd></div>
+          <div><dt>Sneaky command guard</dt><dd>It watches for hidden commands that attacks often use.</dd></div>
+          <div><dt>Known threats check: not active yet</dt><dd>This check compares files with a list of malware that is already known. No threat list is installed in this version, so it finds nothing yet. The app says so too.</dd></div>
+          <div><dt>Look-only first install</dt><dd>A new install starts by only looking: it tells you what it finds and does not move or stop anything until you change that in Settings.</dd></div>
+          <div><dt>Trusted work folders</dt><dd>If you write your own programs, you can mark your project folders as trusted, with an administrator's approval. Anything found there is reported to you and never acted on.</dd></div>
           <div><dt>Nothing is deleted without you</dt><dd>Suspicious files are moved somewhere safe. You can put any of them back after entering your computer's password.</dd></div>
           <div><dt>Quick check any time</dt><dd>Start a quick scan from the app, or from the menu bar on a Mac.</dd></div>
+          <div><dt>Help assistant</dt><dd>Ask questions about your protection in plain words, and it can take you to the right page of the app. Its AI runs on your computer through Ollama, so what you type stays on your computer. Setting it up downloads Ollama and an AI model.</dd></div>
           <div><dt>AegisMesh</dt><dd>A demo of a wearable that calls for help. It is only a simulation.</dd></div>
         </dl>
       </div>

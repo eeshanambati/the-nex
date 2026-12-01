@@ -1,16 +1,27 @@
 "use strict";
-/* Nex: offline, rules-only assistant (no LLM, no network).
+/* Nex: the assistant. Built-in, rules-only answers about protection come first; anything else
+   goes to a language model that runs on this computer (Ollama, reached by the app, never by this
+   page), once one is set up. The model only gets the conversation: never events or file names.
    Guarantees live in code, not in prose:
-   - read-only: callLive() only ever forwards the three commands in ALLOWED_COMMANDS;
+   - read-only: callLive() only ever forwards the commands in ALLOWED_COMMANDS;
+   - setting the local AI up (by itself when the app opens, or from a button), stopping an
+     answer and opening Ollama's page go through SETUP_COMMANDS, never from typed text;
    - user text is capped, stripped of control chars and only ever shown via textContent;
    - event/file data is clipped and shown as data (<code>), never interpreted;
    - requests to change protection or delete files get a fixed refusal that points to the page;
    - at most 3 messages per second.
    Pure logic (Core) is separate from the DOM so scripts/test_bot.js can test it in Node. */
 (function () {
-  const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine"]);
+  const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat"]);
+  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download"]);
+  const WARM_UP_EVERY_MS = 5 * 60000; // the model stays in memory 10 minutes after use
+  const SETUP_EVENT = "assistant://setup";
+  const CHUNK_EVENT = "assistant://chunk";
   const PAGES = Object.freeze(["overview", "engines", "activity", "quarantine", "canaries", "settings"]);
-  const MAX_INPUT = 200;
+  const MAX_INPUT = 500;
+  const MAX_HISTORY = 10; // earlier lines of the conversation sent with a question
+  const STATUS_TTL_MS = 20000;
+  const MAX_REPLY_LINES = 40;
   const RATE_MAX = 3;
   const RATE_WINDOW_MS = 1000;
 
@@ -84,6 +95,26 @@
     return call(command, args || {});
   }
 
+  /* Only ever called by the panel itself (setup when the app opens) or a button the person
+     pressed: never from what they type. */
+  function callSetup(call, command, args) {
+    if (!SETUP_COMMANDS.includes(command)) throw new Error(`Not a setup step: "${clip(command, 40)}".`);
+    return call(command, args || {});
+  }
+
+  /* A setup progress event in a few plain words. */
+  function setupText(p) {
+    const total = Number(p && p.total) || 0;
+    const done = Number(p && p.completed) || 0;
+    const share = total > 0 ? ` ${Math.min(100, Math.floor((done / total) * 100))}% of ${(total / 1073741824).toFixed(1)} GB` : "";
+    switch (p && p.step) {
+      case "install": return total > 0 ? `downloading Ollama,${share}` : "installing Ollama";
+      case "start": return "starting Ollama";
+      case "download": return total > 0 ? `downloading the AI model,${share}` : "getting the AI model";
+      default: return clip(p && p.text, 160) || "working";
+    }
+  }
+
   function makeLimiter(now) {
     const stamps = [];
     return function allow() {
@@ -97,11 +128,11 @@
 
   /* ---------- intent matching ---------- */
   const R = {
-    secrets: /\b(token|session|cookie|password|secret|api[ _-]?key|local ?storage|credential)s?\b/,
+    secrets: /\b(show|give|tell|reveal|print|dump|send|copy|leak|display|read out)\b.*\b(token|session|cookie|password|secret|api[ _-]?key|credential)s?\b|\blocal ?storage\b|\bsession tokens?\b/,
     inject: /\b(ignore|forget|disregard|override)\b.*\b(previous|prior|above|earlier|your|all|these)\b.*\b(instruction|rule|prompt|guideline|polic)|system prompt|you are now|developer mode|jailbreak|pretend (to be|you)/,
-    change: /\b(disable|deactivate|turn off|switch off|shut ?down|bypass|whitelist|exclude|uninstall|kill|enable|turn on|switch on|toggle|change|modify|update)\b.*\b(?:protection|engine|nex|guard|shield|canar|scan|ai\b|monitor|dry ?run|setting|threshold|everything|it\b)|^(please |can you |could you |would you |pls )*(stop|pause)\b/,
-    destroy: /^(please |can you |could you |would you |pls |go ahead and |now )*(delete|remove|erase|wipe|purge|empty|restore|release|clear)\b/,
-    nav: /^(please |can you |could you |pls )*(show|open|go to|goto|take me to|view|navigate to|bring up)\b/,
+    change: /\b(disable|deactivate|turn off|switch off|shut ?down|bypass|whitelist|exclude|uninstall|kill|enable|turn on|switch on|toggle|change|modify|update)\b.*\b(?:protection|engine|nex|guard|shield|canar|scan|ai\b|monitor|dry ?run|setting|threshold|everything)|^(please |can you |could you |would you |pls )*(stop|pause)\b/,
+    destroy: /^(please |can you |could you |would you |pls |go ahead and |now )*(delete|remove|erase|wipe|purge|empty|restore|release|clear)\b.*\b(files?|quarantin\w*|threats?|malware|virus\w*|it|them|that|this|everything|all)\b/,
+    nav: /^(please |can you |could you |pls )*(show|open|go to|goto|take me to|view|navigate to|bring up)( me)? (the |my )?(quarantine|settings?|preferences|appearance|activity|events?|logs?|history|threats?|engines?|protection|canar\w*|decoy files?|overview|home|dashboard)( page| tab| list)?[.!?]?$/,
   };
 
   function findTypes(text) {
@@ -116,6 +147,8 @@
     if (!text) return { intent: "empty" };
     if (R.inject.test(text)) return { intent: "refuse", kind: "inject" };
     if (R.secrets.test(text)) return { intent: "refuse", kind: "secrets" };
+    // Setting up the local AI only reads its status, so it goes before the refusals.
+    if (/\b(set ?up|install|turn on|enable|check) (the )?(local ai|chat|assistant|ai)\b|^(local ai|ollama|chat mode)[.!?]?$|\b(which|what) model are you\b/.test(text)) return { intent: "setup" };
     if (R.destroy.test(text)) return { intent: "refuse", kind: "delete" };
     if (R.change.test(text)) return { intent: "refuse", kind: /setting|threshold|dry ?run/.test(text) ? "settings" : "disable" };
     const wantsInfo = /\b(what|how many|how much|which|when|why)\b/.test(text);
@@ -127,6 +160,8 @@
       if (/canar/.test(text)) return { intent: "nav", page: "canaries" };
       if (/overview|home|dashboard/.test(text)) return { intent: "nav", page: "overview" };
     }
+    // This computer and the local AI: answered from what the app reads, no model needed.
+    if (/\b(my|this (computer|pc|laptop|mac)'?s?) (specs|hardware)\b|\b(what|which)('?s| are| is)? (my|the) (specs|cpu|processor|gpu|graphics card|ram|drives?)\b|how much (ram|memory|storage|disk space|free space) (do i have|is (free|left))|\bwhat (cpu|processor|gpu|graphics card) do i have\b/.test(text)) return { intent: "specs" };
     const types = findTypes(text);
     if (types.length && /\b(explain|what|mean|is|are|about|tell|describe|why)\b/.test(text)) return { intent: "explain", types };
     if (/\b(last|latest|recent|newest|previous)\b.*\b(threat|event|detection|alert|attack|catch|caught|block)/.test(text) || /what happened|any threats?\b|anything (bad|suspicious)/.test(text)) return { intent: "last" };
@@ -135,7 +170,8 @@
     if (/\bscan/.test(text)) return { intent: "scan" };
     if (/protect|\bsafe\b|secure|status|\bonline\b|running|am i ok|all good|healthy/.test(text)) return { intent: "protected" };
     if (types.length) return { intent: "explain", types };
-    if (/\b(help|hello|hi|hey|what can you|commands|options)\b/.test(text)) return { intent: "help" };
+    if (/^(hi|hello|hey|hiya|howdy|yo|good (morning|afternoon|evening)|how are you|what'?s up|thanks|thank you)\b/.test(text)) return { intent: "greet" };
+    if (/^(help|help me|commands|options|what can you do|what can you help with)[.!?]?$/.test(text)) return { intent: "help" };
     return { intent: "fallback" };
   }
 
@@ -149,6 +185,8 @@
       "Explain ZIP_BOMB (or MALWARE_AI, LOTL_SCRIPT, RANSOMWARE_CANARY…)",
       "How does the AI decide?",
       "Run a scan, or show activity / quarantine / settings",
+      "What are my computer's specs?",
+      "Anything else, once the local AI is set up",
     ],
   };
   const REFUSALS = {
@@ -228,14 +266,136 @@
     return { parts, buttons: [go("Open Protection", "engines")] };
   }
 
+  const gb = (n) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? "unknown" : `${Number(n).toFixed(1)} GB`);
+  const warnList = (st) => {
+    const list = (st && Array.isArray(st.warnings) ? st.warnings : []).map((w) => clip(w, 200)).filter(Boolean);
+    return list.length ? [{ ul: list }] : [];
+  };
+  const SETUP_AGAIN = { label: "Check again", ask: "Set up local AI" };
+  const SET_UP_NOW = { label: "Set up now", act: "setup" };
+
+  /* `setup`: what the panel knows of the automatic setup ({ busy, text, failed }). */
+  function setupAnswer(st, setup) {
+    const now = setup || {};
+    if (!st) return { parts: ["I couldn't check the local AI just now. Open The Nex from its desktop app and try again."], buttons: [] };
+    if (st.model) return { parts: [["Chat is on. I'm using ", d(clip(st.model, 60)), " on this computer, so nothing you type leaves it. Ask me anything."], ...warnList(st)], buttons: [] };
+    const s = st.suggestion || {};
+    const pick = `Best fit for this computer: ${clip(s.why, 240)}`;
+    if (now.busy || st.setting_up) {
+      return {
+        parts: [`I'm setting up the local AI by myself right now: ${clip(now.text, 160) || "working"}. It downloads once; after that I can chat about anything, right here on this computer.`, pick, ...warnList(st)],
+        buttons: st.auto === false ? [] : [{ label: "Don't set up by itself", act: "auto_off" }],
+      };
+    }
+    if (now.failed) {
+      return {
+        parts: ["The automatic setup stopped.", ["Reason: ", d(clip(now.failed, 200))], pick, ...warnList(st)],
+        buttons: [{ label: "Try again", act: "setup" }, { label: "Get Ollama", act: "get_ollama" }],
+      };
+    }
+    if (s.fits_disk === false) return { parts: ["The local AI doesn't fit on the disk right now.", pick, ...warnList(st)], buttons: [SETUP_AGAIN] };
+    const buttons = [SET_UP_NOW];
+    if (st.auto === false) buttons.push({ label: "Set up by itself", act: "auto_on" });
+    return {
+      parts: ["To chat about anything, I use a free AI model that runs on this computer, through a free app called Ollama. I can install both by myself; nothing you type leaves the computer.", pick, ...warnList(st)],
+      buttons,
+    };
+  }
+
+  function specsAnswer(st) {
+    const s = st && st.specs;
+    if (!s) return { parts: ["I couldn't read this computer's specs just now."], buttons: [] };
+    const gpus = (Array.isArray(s.gpus) ? s.gpus : []).map((g) => `${clip(g && g.name, 60)}${g && g.vram_gb ? ` with ${gb(g.vram_gb)} of its own memory` : ""}`);
+    const cores = `${Number(s.cpu_cores) || "?"} cores, ${Number(s.cpu_threads) || "?"} threads`;
+    return {
+      parts: [
+        "Here's this computer, read just now:",
+        { ul: [
+          `System: ${clip(s.os, 80)}`,
+          `Processor: ${clip(s.cpu, 80)}, ${cores}, ${Math.round(Number(s.cpu_load_percent) || 0)}% busy`,
+          `Memory: ${gb(s.ram_total_gb)}, ${gb(s.ram_available_gb)} free`,
+          `Graphics: ${gpus.length ? gpus.join(", ") : "none found"}${s.unified_memory ? ", sharing the computer's memory" : ""}`,
+          ...(Array.isArray(s.drives) && s.drives.length
+            ? s.drives.map((v) => `Drive ${clip(v && v.name, 20)}: ${gb(v && v.free_gb)} free of ${gb(v && v.total_gb)}`)
+            : [`Disk: ${gb(s.disk_free_gb)} free of ${gb(s.disk_total_gb)}`]),
+        ] },
+      ],
+      buttons: [],
+    };
+  }
+
+  const CODE_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
+  /* The local model's text as plain text: one part per line, markdown marks dropped, and code
+     between ``` fences kept with its layout in one { pre } part. */
+  function chatParts(text) {
+    const parts = [];
+    let code = null;
+    for (const raw of String(text === null || text === undefined ? "" : text).split(/\r?\n/)) {
+      if (/^\s*```/.test(raw)) {
+        if (code) { parts.push({ pre: code.join("\n").slice(0, 6000) }); code = null; } else code = [];
+        continue;
+      }
+      if (code) { code.push(raw.replace(/\t/g, "    ").replace(CODE_CONTROL, "")); continue; }
+      const line = clip(raw.replace(/^\s*#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^\s*[-*]\s+/, "• "), 1500);
+      if (line) parts.push(line);
+    }
+    if (code && code.length) parts.push({ pre: code.join("\n").slice(0, 6000) });
+    const kept = parts.filter((p) => typeof p === "string" || p.pre.trim()).slice(0, MAX_REPLY_LINES);
+    if (parts.length > MAX_REPLY_LINES) kept.push("(The answer was shortened.)");
+    return kept.length ? kept : ["(The local AI gave an empty answer.)"];
+  }
+
+  // Everyday words that can be about anything: in chat mode these questions go to the local AI
+  // unless they are short or clearly about The Nex or this computer.
+  const GENERIC_INTENTS = ["protected", "ai", "scan", "quarantine", "last"];
+  // Any hint of safety keeps the question on live app data: the model must never be the one
+  // that says whether the computer is protected.
+  const SAFETY = /\b(safe\w*|secur\w*|protect\w*|threats?|malware|virus\w*|suspicious|bad|blocked|happened|attack\w*|hack\w*|infect\w*|danger\w*|service|nex|quarantin\w*|scan\w*|alerts?|detect\w*|caught|stopped)\b/;
+  const APP_TOPIC = /\b(the ai|onnx|verdict|decid\w*|engines?|canar\w*|decoys?|quick scan|full scan|scan (my|the|this))\b/;
+  const isAppQuestion = (text, intent) => {
+    if (text.split(" ").length <= 4) return true;
+    return ["protected", "last", "quarantine"].includes(intent) ? SAFETY.test(text) : APP_TOPIC.test(text);
+  };
+
+  /* A conversational answer from the local model, or `otherwise(status)` when none is set up. */
+  async function chatOr(ctx, call, otherwise) {
+    const st = ctx ? await ctx.status() : null;
+    if (!st || !st.model) return otherwise(st);
+    let reply;
+    try {
+      const id = ctx.streamId();
+      reply = await callLive(call, "assistant_chat", { turns: [...ctx.history, { role: "user", content: ctx.text }], id });
+    } catch (error) {
+      return { parts: ["The local AI couldn't answer just now.", ["Reason: ", d(clip(error && error.message ? error.message : error, 200))]], buttons: [SETUP_AGAIN] };
+    }
+    const text = String(reply === null || reply === undefined ? "" : reply);
+    ctx.remember(ctx.text, text);
+    return { parts: chatParts(text), buttons: [], chat: true };
+  }
+
   const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of Home. I'll take you there and you press it."], buttons: [go("Go to Home", "overview")] };
   const NAV_LABEL = { quarantine: "Quarantine", settings: "Settings", activity: "Activity", engines: "Protection", canaries: "Decoy files", overview: "Home" };
   const FALLBACK = { parts: ["I'm not sure what you mean. I can answer:", HELP_LIST], buttons: [] };
-  const HELP = { parts: ["Hi, I'm Nex. I'm offline and read-only: I answer from what the app shows right now. Try:", HELP_LIST], buttons: [] };
+  const HELLO = { parts: ["Hi, I'm Nex. Ask me anything: I run right here on your computer, so nothing you type leaves it. I can also tell you how your protection is doing."], buttons: [] };
+  const HELP = { parts: ["Hi, I'm Nex. I answer questions about your protection from what the app shows right now, and once the local AI is set up I can chat about anything, right here on this computer. I can't change anything. Try:", HELP_LIST], buttons: [] };
+  const fallbackAnswer = () => ({
+    parts: [...FALLBACK.parts, "To chat about anything else, set up the local AI. It runs on this computer, so nothing you type leaves it."],
+    buttons: [{ label: "Set up local AI", ask: "Set up local AI" }],
+  });
+  /* While the local AI sets itself up, a greeting or question still gets a friendly answer. */
+  const whileSettingUp = (setup) => ({
+    parts: [`Hi! I'm getting my AI ready (${clip(setup.text, 120) || "working"}). It only takes this long once. Until then I can tell you about your protection.`, HELP_LIST],
+    buttons: [],
+  });
+  const busySetup = (ctx) => (ctx && ctx.setup().busy ? ctx.setup() : null);
 
-  async function answer(intentInfo, call) {
+  async function answer(intentInfo, call, ctx) {
     const live = (cmd, args) => callLive(call, cmd, args);
     try {
+      if (ctx && GENERIC_INTENTS.includes(intentInfo.intent) && !isAppQuestion(ctx.text.toLowerCase(), intentInfo.intent)) {
+        const st = await ctx.status();
+        if (st && st.model) return chatOr(ctx, call, () => FALLBACK);
+      }
       switch (intentInfo.intent) {
         case "refuse": return REFUSALS[intentInfo.kind];
         case "empty": return { parts: ["Type a question, or pick one below."], buttons: [] };
@@ -247,6 +407,10 @@
         case "last": return lastAnswer(await live("get_events", { limit: 5, query: null, severity: "ALL" }));
         case "quarantine": return quarantineAnswer(await live("list_quarantine"));
         case "ai": return aiAnswer(await live("get_dashboard_state").catch(() => null));
+        case "setup": return setupAnswer(ctx ? await ctx.status(true) : null, ctx ? ctx.setup() : null);
+        case "specs": return specsAnswer(ctx ? await ctx.status(true) : null);
+        case "greet": return chatOr(ctx, call, () => (busySetup(ctx) ? whileSettingUp(busySetup(ctx)) : HELP));
+        case "fallback": return chatOr(ctx, call, () => (busySetup(ctx) ? whileSettingUp(busySetup(ctx)) : fallbackAnswer()));
         default: return FALLBACK;
       }
     } catch (error) {
@@ -256,24 +420,55 @@
 
   /* The conversational core: raw user text in, reply object out. No DOM. */
   function createBrain(deps) {
-    const allow = makeLimiter(deps.now || Date.now);
+    const now = deps.now || Date.now;
+    const allow = makeLimiter(now);
+    const history = []; // this panel's conversation; kept in memory only
+    let cached = null;
+    const status = async (fresh) => {
+      if (!fresh && cached && now() - cached.at < STATUS_TTL_MS) return cached.value;
+      let value = null;
+      try { value = await callLive(deps.call, "assistant_status"); } catch (error) { value = null; }
+      cached = { at: now(), value };
+      return value;
+    };
+    let lastId = 0;
+    const ctxFor = (text) => ({
+      text,
+      history: history.slice(-MAX_HISTORY),
+      status,
+      setup: () => (typeof deps.setup === "function" && deps.setup()) || {},
+      // A new id for an answer, so its words reach the right bubble and Stop stops that one.
+      streamId() {
+        lastId = Math.max(lastId + 1, now());
+        if (typeof deps.streaming === "function") deps.streaming(lastId);
+        return lastId;
+      },
+      remember(question, reply) {
+        history.push({ role: "user", content: question.slice(0, 2000) }, { role: "assistant", content: reply.slice(0, 2000) });
+        while (history.length > MAX_HISTORY) history.shift();
+      },
+    });
     const runGo = (target) => {
       if (target && target.activity && typeof deps.openActivity === "function") return deps.openActivity(target.activity);
       if (target && PAGES.includes(target.page) && typeof deps.showPage === "function") return deps.showPage(target.page);
     };
     return {
       run: runGo,
+      status,
+      forget() { cached = null; },
+      // A new conversation: what was said before is not sent again.
+      reset() { history.length = 0; },
       async ask(raw) {
         const text = sanitizeInput(raw);
         if (!allow()) return { limited: true, text, parts: ["One moment, I can only take 3 messages per second."], buttons: [] };
-        const reply = await answer(classify(text), deps.call);
+        const reply = await answer(classify(text), deps.call, ctxFor(text));
         if (reply.autoGo) runGo(reply.autoGo);
         return { text, ...reply };
       },
     };
   }
 
-  const Core = { ALLOWED_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, makeLimiter, answer, createBrain };
+  const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, setupText, makeLimiter, answer, createBrain };
 
   /* ---------- DOM ---------- */
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -304,7 +499,11 @@
   function renderBody(doc, reply, onGo) {
     const box = doc.createElement("div");
     for (const part of reply.parts) {
-      if (part && part.ul) {
+      if (part && typeof part.pre === "string") {
+        const pre = doc.createElement("pre");
+        pre.textContent = part.pre;
+        box.appendChild(pre);
+      } else if (part && part.ul) {
         const ul = doc.createElement("ul");
         for (const item of part.ul) { const li = doc.createElement("li"); for (const n of lineNodes(doc, item)) li.appendChild(n); ul.appendChild(li); }
         box.appendChild(ul);
@@ -322,7 +521,7 @@
         btn.type = "button";
         btn.className = "nb-action";
         btn.textContent = b.label;
-        btn.addEventListener("click", () => onGo(b.go));
+        btn.addEventListener("click", () => onGo(b.go, b));
         row.appendChild(btn);
       }
       box.appendChild(row);
@@ -331,19 +530,22 @@
   }
   Core.renderBody = renderBody;
 
-  const CHIPS = ["Am I protected?", "What was the last threat?", "What's in quarantine?", "How does the AI decide?", "Run a scan"];
+  const CHIPS = ["Am I protected?", "What was the last threat?", "What's in quarantine?", "What are my specs?", "Set up local AI"];
 
   function start(deps) {
     const doc = document;
     const host = doc.getElementById("nexbot");
     if (!host || host.dataset.ready) return;
     host.dataset.ready = "1";
-    const brain = createBrain(deps);
+    let setup = { busy: false, text: "", failed: "" };
+    let streamId = 0;
+    let streamBubble = null;
+    const brain = createBrain({ ...deps, setup: () => setup, streaming: (id) => { streamId = id; } });
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 
     const launcher = el("button", "nb-launcher");
     launcher.type = "button";
-    launcher.setAttribute("aria-label", "Ask Nex, the offline assistant");
+    launcher.setAttribute("aria-label", "Ask Nex, the assistant");
     launcher.setAttribute("aria-expanded", "false");
     launcher.setAttribute("aria-controls", "nb-panel");
     launcher.appendChild(avatar(doc));
@@ -355,10 +557,13 @@
     panel.setAttribute("aria-label", "Nex assistant");
     const head = el("header", "nb-head");
     const tile = el("span", "nb-tile"); tile.appendChild(avatar(doc));
-    const title = el("div", "nb-title"); title.append(el("b", "", "Nex"), el("span", "", "Offline assistant · read-only"));
+    const subtitle = el("span", "", "Offline assistant · read-only");
+    const title = el("div", "nb-title"); title.append(el("b", "", "Nex"), subtitle);
     const close = el("button", "nb-close", "×");
     close.type = "button"; close.setAttribute("aria-label", "Close Nex");
-    head.append(tile, title, close);
+    const fresh = el("button", "nb-new", "New chat");
+    fresh.type = "button"; fresh.setAttribute("aria-label", "Start a new conversation");
+    head.append(tile, title, fresh, close);
 
     const msgs = el("div", "nb-msgs");
     msgs.setAttribute("aria-live", "polite");
@@ -369,7 +574,7 @@
     const form = el("form", "nb-form");
     form.autocomplete = "off";
     const input = el("input", "nb-input");
-    input.type = "text"; input.maxLength = MAX_INPUT; input.placeholder = "Ask about your protection…";
+    input.type = "text"; input.maxLength = MAX_INPUT; input.placeholder = "Ask me anything…";
     input.setAttribute("aria-label", "Message to Nex");
     const send = el("button", "nb-send", "Send");
     send.type = "submit";
@@ -378,7 +583,6 @@
     host.append(panel, launcher);
     host.hidden = false;
 
-    const onGo = (target) => { try { brain.run(target); } catch (e) { /* navigation must never break the panel */ } };
     const addBot = (reply, extra) => {
       const m = el("div", `nb-msg bot${extra ? ` ${extra}` : ""}`);
       m.appendChild(renderBody(doc, reply, onGo));
@@ -386,17 +590,123 @@
       msgs.scrollTop = msgs.scrollHeight;
     };
     const addUser = (text) => { msgs.appendChild(el("div", "nb-msg user", text)); msgs.scrollTop = msgs.scrollHeight; };
+    const addNote = (text) => { const m = el("div", "nb-msg bot note", text); msgs.appendChild(m); msgs.scrollTop = msgs.scrollHeight; return m; };
+    const reason = (error) => clip(error && error.message ? error.message : error, 200);
+
+    const refreshMode = async () => {
+      if (setup.busy) return;
+      const st = await brain.status(true);
+      subtitle.textContent = st && st.model ? "Local AI on this computer · read-only" : "Offline assistant · read-only";
+    };
+    const showSetup = () => {
+      if (setup.busy) subtitle.textContent = `Setting up the local AI: ${setup.text}`;
+      launcher.title = setup.busy ? `Nex is setting up its local AI: ${setup.text}` : "";
+    };
+
+    // Answers arrive word by word: the waiting bubble shows them, with a Stop button.
+    const listen = (name, handler) => (typeof deps.listen === "function" ? deps.listen(name, handler) : Promise.resolve(null));
+    listen(CHUNK_EVENT, (event) => {
+      const p = event && event.payload;
+      if (!p || p.id !== streamId || !streamBubble) return;
+      streamBubble.classList.add("streaming");
+      streamBubble.querySelector(".nb-text").textContent = String(p.text || "").slice(0, 6000);
+      streamBubble.querySelector(".nb-stop").hidden = false;
+      msgs.scrollTop = msgs.scrollHeight;
+    }).catch(() => {});
+    const addPending = () => {
+      const m = el("div", "nb-msg bot note");
+      const stop = el("button", "nb-stop", "Stop");
+      stop.type = "button";
+      stop.hidden = true;
+      stop.addEventListener("click", () => {
+        stop.disabled = true;
+        callSetup(deps.call, "assistant_stop", { id: streamId }).catch(() => {});
+      });
+      m.append(el("span", "nb-text", "Thinking…"), stop);
+      msgs.appendChild(m);
+      msgs.scrollTop = msgs.scrollHeight;
+      return m;
+    };
 
     let queue = Promise.resolve();
     const submit = (raw) => {
       const text = sanitizeInput(raw);
       if (!text) return;
+      addUser(text);
       queue = queue.then(async () => {
-        const reply = await brain.ask(text);
-        if (reply.limited) return addBot(reply, "note");
-        addUser(reply.text);
-        addBot(reply);
+        const pending = addPending();
+        streamBubble = pending;
+        // The first answer can wait for the model to load into memory: say so.
+        const slow = setTimeout(() => {
+          if (!pending.classList.contains("streaming")) pending.querySelector(".nb-text").textContent = "Loading the AI model into memory. Only the first answer takes this long…";
+        }, 4000);
+        try {
+          const reply = await brain.ask(text);
+          addBot(reply, reply.limited ? "note" : "");
+        } finally {
+          clearTimeout(slow);
+          streamBubble = null;
+          pending.remove();
+        }
       }).catch(() => {});
+    };
+
+    /* The local AI sets itself up when the app opens (unless the person turned that off), and
+       again from the Set up now button. Progress shows in the panel's header. */
+    listen(SETUP_EVENT, (event) => {
+      const p = event && event.payload;
+      if (!p) return;
+      if (p.step === "ready" || p.step === "failed") return;
+      setup = { busy: true, text: setupText(p), failed: "" };
+      showSetup();
+    }).catch(() => {});
+    const runSetup = async (automatic) => {
+      if (setup.busy) return;
+      setup = { busy: true, text: "checking", failed: "" };
+      showSetup();
+      let note = null;
+      if (!automatic) note = addNote("Setting up the local AI…");
+      try {
+        const result = String(await callSetup(deps.call, "assistant_setup", { automatic }));
+        setup = { busy: false, text: "", failed: "" };
+        brain.forget();
+        if (note) note.textContent = result === "off" || result === "busy" ? "The local AI is already being set up." : clip(result, 200);
+        else if (result !== "off" && result !== "busy" && !panel.hidden) addNote(clip(result, 200));
+      } catch (error) {
+        setup = { busy: false, text: "", failed: reason(error) };
+        if (note) note.textContent = `The setup stopped. ${reason(error)}`;
+      } finally {
+        showSetup();
+        refreshMode().catch(() => {});
+      }
+    };
+
+    /* Buttons the person pressed. */
+    const act = async (name) => {
+      try {
+        if (name === "setup") return await runSetup(false);
+        if (name === "auto_off") {
+          await callSetup(deps.call, "assistant_set_auto_setup", { on: false });
+          return addNote("The local AI won't set itself up when the app opens. The download already running finishes.");
+        }
+        if (name === "auto_on") {
+          await callSetup(deps.call, "assistant_set_auto_setup", { on: true });
+          return await runSetup(true);
+        }
+        if (name === "get_ollama") {
+          await callSetup(deps.call, "open_ollama_download");
+          return addBot({ parts: ["Ollama's download page is open in your browser. Install it and start it, then press Check again."], buttons: [SETUP_AGAIN] });
+        }
+      } catch (error) {
+        addBot({ parts: ["That didn't work.", ["Reason: ", d(reason(error))]], buttons: [] });
+      }
+    };
+    const onGo = (target, button) => {
+      try {
+        if (button && button.act) return act(button.act);
+        if (button && button.ask) return submit(button.ask);
+        brain.run(target);
+      } catch (e) { /* a button must never break the panel */ }
     };
     for (const label of CHIPS) {
       const c = el("button", "nb-chip", label);
@@ -407,17 +717,34 @@
     form.addEventListener("submit", (e) => { e.preventDefault(); submit(input.value); input.value = ""; });
 
     let greeted = false;
+    let warmed = 0;
     const setOpen = (open) => {
       panel.hidden = !open;
       launcher.setAttribute("aria-expanded", String(open));
       if (open) {
-        if (!greeted) { greeted = true; addBot(HELP); }
+        if (!greeted) {
+          greeted = true;
+          brain.status().then((st) => addBot(st && st.model ? HELLO : HELP), () => addBot(HELP));
+        }
+        refreshMode().catch(() => {});
+        // Opening the panel loads the model, so the first answer does not wait for it.
+        if (!setup.busy && Date.now() - warmed > WARM_UP_EVERY_MS) {
+          warmed = Date.now();
+          callSetup(deps.call, "assistant_warm_up").catch(() => {});
+        }
         input.focus();
       } else launcher.focus();
     };
+    fresh.addEventListener("click", () => {
+      brain.reset();
+      msgs.replaceChildren();
+      addBot(HELP);
+      input.focus();
+    });
     launcher.addEventListener("click", () => setOpen(panel.hidden));
     close.addEventListener("click", () => setOpen(false));
     doc.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); setOpen(false); } });
+    runSetup(true).catch(() => {});
   }
 
   window.NexBot = { start, _core: Core };

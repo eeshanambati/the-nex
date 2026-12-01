@@ -156,31 +156,58 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
             <span id="setup-hint-text"></span><span class="setup-hint-go">Finish setup</span>
           </button>
-          <div class="hero" id="hero" data-tone="idle">
-            <div class="hero-body">
-              <div class="hero-status">
-                <span class="dot" id="protection-dot"></span>
-                <h2 id="protection-text">Connecting…</h2>
+          <div class="home-top">
+            <div class="hero home-hero" id="hero" data-tone="idle">
+              <div class="dial" aria-hidden="true">
+                <svg class="dial-svg" viewBox="0 0 200 172">
+                  <path class="dial-track" d="M30.72 140 A80 80 0 1 1 169.28 140"/>
+                  <path class="dial-fill" id="dial-fill" pathLength="1" d="M30.72 140 A80 80 0 1 1 169.28 140"/>
+                </svg>
+                <div class="dial-center"><b id="dial-count">0 of 5</b><span>protections on</span></div>
               </div>
-              <p id="protection-detail">Looking at what is switched on.</p>
-              <ul class="score-items" id="score-items"></ul>
+              <div class="hero-body">
+                <div class="hero-status">
+                  <span class="dot" id="protection-dot"></span>
+                  <h2 id="protection-text">Connecting…</h2>
+                </div>
+                <p id="protection-detail">Looking at what is switched on.</p>
+                <ul class="score-items" id="score-items"></ul>
+              </div>
             </div>
+            <section class="today" aria-labelledby="today-threats">
+              <p class="today-greet">Today</p>
+              <p class="today-big"><b id="today-threats">0</b> <span id="today-threats-sub">threats today</span></p>
+              <p class="today-scan" id="today-scan">No scan has run yet.</p>
+              <div class="quick-actions" role="group" aria-label="Quick actions">
+                <button class="qa" type="button" data-run="quick-scan"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span>Quick Scan</span></button>
+                <button class="qa" type="button" data-run="full-scan"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Full Scan</span></button>
+                <button class="qa" type="button" data-goto="startup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg><span>Startup list</span></button>
+                <button class="qa" type="button" data-goto="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span>Activity</span></button>
+              </div>
+            </section>
           </div>
-          <div class="stat-grid">
+          <div class="engine-tiles" id="engine-tiles" role="group" aria-label="Protections"></div>
+          <div class="stat-grid stat-grid-4">
             <button class="stat" type="button" data-goto="activity" title="Open the activity list">
               <span class="card-label">Checked</span>
               <b class="stat-num" id="stat-scanned">0</b>
               <span class="stat-sub">files and programs looked at</span>
             </button>
             <button class="stat" type="button" data-tone="alert" data-goto="activity" title="Open the activity list">
-              <span class="card-label" id="stat-threats-label">Threats</span>
+              <span class="card-label"><span id="stat-threats-label">Threats</span> <span class="trend" id="stat-threats-trend" hidden></span></span>
               <b class="stat-num" id="stat-threats">0</b>
               <span class="stat-sub" id="stat-threats-sub">found so far</span>
+              <span class="spark" id="threat-spark" aria-hidden="true"></span>
             </button>
             <button class="stat" type="button" data-goto="quarantine" title="Open quarantine">
               <span class="card-label">Held</span>
               <b class="stat-num" id="stat-quarantined">0</b>
               <span class="stat-sub">files moved somewhere safe; you can put them back</span>
+            </button>
+            <button class="stat" type="button" data-goto="canaries" title="Open the decoy files">
+              <span class="card-label">Decoys</span>
+              <b class="stat-num" id="stat-decoys">0</b>
+              <span class="stat-sub" id="stat-decoys-sub">decoy files in place</span>
             </button>
           </div>
           <div class="panel">

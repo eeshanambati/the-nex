@@ -625,6 +625,66 @@ pub fn read_registry_values(local_machine: bool, subkey: &str) -> Result<Registr
     Ok(found)
 }
 
+/// The names of the keys under `HKLM` or `HKCU` `subkey`, read-only and bounded. A key that does
+/// not exist has none. Used by the list of installed programs.
+pub fn read_registry_subkeys(local_machine: bool, subkey: &str) -> Result<Vec<String>, String> {
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
+    };
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+        KEY_READ,
+    };
+    const MAX_KEYS: u32 = 5000;
+    /// The longest key name the registry allows, with its NUL.
+    const MAX_NAME: usize = 256;
+    let root = if local_machine {
+        HKEY_LOCAL_MACHINE
+    } else {
+        HKEY_CURRENT_USER
+    };
+    let wide = to_wide(OsStr::new(subkey));
+    let mut key: HKEY = ptr::null_mut();
+    // SAFETY: `wide` is NUL-terminated and `key` is a valid out pointer.
+    match unsafe { RegOpenKeyExW(root, wide.as_ptr(), 0, KEY_READ, &mut key) } {
+        ERROR_SUCCESS => {}
+        ERROR_FILE_NOT_FOUND => return Ok(Vec::new()),
+        ERROR_ACCESS_DENIED => return Err("You do not have permission to read this key.".into()),
+        _ => return Err("This key could not be read.".into()),
+    }
+    let mut found = Vec::new();
+    let mut name = vec![0u16; MAX_NAME];
+    for index in 0..MAX_KEYS {
+        let mut name_len = name.len() as u32;
+        // SAFETY: the buffer and its length match, the optional pointers are null; `key` is open
+        // until RegCloseKey below.
+        let status = unsafe {
+            RegEnumKeyExW(
+                key,
+                index,
+                name.as_mut_ptr(),
+                &mut name_len,
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        if status == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        if status != ERROR_SUCCESS {
+            // A name too long for the registry's own limit, or a key gone meanwhile.
+            continue;
+        }
+        let end = (name_len as usize).min(name.len());
+        found.push(String::from_utf16_lossy(&name[..end]));
+    }
+    // SAFETY: closes the key opened above, once.
+    unsafe { RegCloseKey(key) };
+    Ok(found)
+}
+
 /// Windows command-line quoting for one argument (CommandLineToArgvW rules).
 fn quote_arg(arg: &str) -> String {
     if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {

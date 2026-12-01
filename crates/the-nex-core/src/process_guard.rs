@@ -333,7 +333,14 @@ fn work_refresh() -> ProcessRefreshKind {
 
 /// Folders in a project that hold other people's code (packages, environments, vendored tools):
 /// neither a program nor a script there is the owner's own work.
-const NOT_OWN_CODE: &[&str] = &["node_modules", "site-packages", ".venv", "venv", "env", "vendor"];
+const NOT_OWN_CODE: &[&str] = &[
+    "node_modules",
+    "site-packages",
+    ".venv",
+    "venv",
+    "env",
+    "vendor",
+];
 
 fn runs_from_work(cfg: &AppConfig, process: &Process) -> bool {
     let Some(program) = platform::program_file(process) else {
@@ -437,7 +444,10 @@ fn all_in_work(cfg: &AppConfig, value: &str) -> bool {
 /// A Node.js option that loads a module before the script.
 fn loads_module(option: &str) -> bool {
     let name = option.split('=').next().unwrap_or_default();
-    matches!(name, "-r" | "--require" | "--import" | "--loader" | "--experimental-loader")
+    matches!(
+        name,
+        "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
+    )
 }
 
 /// A setting in a process's environment that makes this interpreter (or, for `DYLD_` and `LD_`,
@@ -1696,7 +1706,11 @@ mod tests {
     #[test]
     fn settings_that_load_nothing_from_elsewhere_keep_the_trust() {
         let cfg = AppConfig::for_base_dir(&std::env::temp_dir().join("thenex-harmless"));
-        assert!(harmless_value(&cfg, "NODE_OPTIONS", "--max-old-space-size=4096"));
+        assert!(harmless_value(
+            &cfg,
+            "NODE_OPTIONS",
+            "--max-old-space-size=4096"
+        ));
         assert!(!harmless_value(&cfg, "NODE_OPTIONS", "--require=x.js"));
         assert!(!harmless_value(&cfg, "node_options", "-r x.js"));
         assert!(!harmless_value(&cfg, "PYTHONPATH", "/somewhere/else"));
@@ -1709,7 +1723,9 @@ mod tests {
         assert!(own_code(&base.join("proj").join("main.py")));
         let mocha = base.join("proj").join("node_modules").join("mocha.js");
         assert!(!own_code(&mocha));
-        assert!(!own_code(&base.join("proj").join(".venv").join("python.exe")));
+        assert!(!own_code(
+            &base.join("proj").join(".venv").join("python.exe")
+        ));
     }
 
     #[test]

@@ -1369,7 +1369,10 @@ mod plain_words_tests {
         assert_eq!(both, "Stopped and moved to quarantine");
         assert_eq!(plain_action("QUARANTINED id=x"), "Moved to quarantine");
         let kept = plain_action("TERMINATED 1 process(es); NOT_QUARANTINED: x");
-        assert_eq!(kept, "Stopped; file left in place (a trusted project uses it)");
+        assert_eq!(
+            kept,
+            "Stopped; file left in place (a trusted project uses it)"
+        );
         assert_eq!(plain_action("ALERT_ONLY: why"), "Reported only: why");
         assert_eq!(plain_action("QUARANTINE_FAILED: x"), "QUARANTINE_FAILED: x");
     }

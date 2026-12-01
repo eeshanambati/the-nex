@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use the_nex_core::host::{self, HostSpecs};
-use the_nex_core::{config, platform};
+use the_nex_core::{config, known_bad, platform, quarantine};
 
 const OLLAMA: &str = "http://127.0.0.1:11434";
 const OLLAMA_DOWNLOAD: &str = "https://ollama.com/download";
@@ -1367,14 +1367,7 @@ fn start_ollama() -> Result<bool, String> {
 /// Downloads `url` (HTTPS only: Ollama's site and the GitHub release it points to) into `to`,
 /// at most `MAX_INSTALLER` bytes, reporting progress.
 fn download(url: &str, to: &Path, report: &dyn Fn(SetupProgress)) -> Result<(), String> {
-    let tls = native_tls::TlsConnector::new().map_err(|e| format!("TLS is unavailable: {e}"))?;
-    let http = ureq::AgentBuilder::new()
-        .tls_connector(Arc::new(tls))
-        .https_only(true)
-        .timeout_connect(Duration::from_secs(20))
-        .timeout_read(Duration::from_secs(90))
-        .redirects(5)
-        .build();
+    let http = https_agent(5)?;
     let failed = |e: ureq::Error| format!("Ollama could not be downloaded: {e}");
     let stopped = |e: std::io::Error| format!("The Ollama download stopped: {e}");
     let response = http.get(url).call().map_err(failed)?;
@@ -1413,6 +1406,122 @@ fn download(url: &str, to: &Path, report: &dyn Fn(SetupProgress)) -> Result<(), 
     fs::rename(&part, to).map_err(|e| e.to_string())
 }
 
+/// An HTTPS-only client that follows at most `redirects` redirects by itself.
+fn https_agent(redirects: u32) -> Result<ureq::Agent, String> {
+    let tls = native_tls::TlsConnector::new().map_err(|e| format!("TLS is unavailable: {e}"))?;
+    Ok(ureq::AgentBuilder::new()
+        .tls_connector(Arc::new(tls))
+        .https_only(true)
+        .timeout_connect(Duration::from_secs(20))
+        .timeout_read(Duration::from_secs(90))
+        .redirects(redirects)
+        .build())
+}
+
+// sprint F1: published checksum. Ollama's download link redirects to a GitHub release, and each
+// release lists the SHA-256 of its files in `sha256sum.txt`.
+const RELEASES: &str = "https://github.com/ollama/ollama/releases/download/";
+/// The installer's file name in Ollama's releases.
+#[cfg(windows)]
+const INSTALLER_FILE: &str = "OllamaSetup.exe";
+#[cfg(not(windows))]
+const INSTALLER_FILE: &str = "Ollama-darwin.zip";
+/// The checksum list is about 1.4 KB; more than this is not read.
+const MAX_SUMS: u64 = 64 * 1024;
+const MISMATCH: &str = "The download does not match the checksum Ollama published for it, so \
+it was deleted and nothing was installed.";
+
+/// The release tag in a link to `file` in one of Ollama's GitHub releases, such as
+/// `https://github.com/ollama/ollama/releases/download/v0.40.19/OllamaSetup.exe`.
+fn release_tag(url: &str, file: &str) -> Option<String> {
+    let (tag, name) = url.strip_prefix(RELEASES)?.split_once('/')?;
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_';
+    let tag_ok = !tag.is_empty() && tag.len() <= 40 && tag.bytes().all(plain);
+    (tag_ok && name == file).then(|| tag.to_string())
+}
+
+/// The SHA-256 (lowercase hex) that a `sha256sum.txt` list gives for `file`. None when the file
+/// is not listed, its entry is malformed, or the list gives it two different checksums.
+fn published_sha256(list: &str, file: &str) -> Option<String> {
+    let mut found: Option<String> = None;
+    for line in list.lines() {
+        let mut words = line.split_whitespace();
+        let (Some(hash), Some(name), None) = (words.next(), words.next(), words.next()) else {
+            continue;
+        };
+        let name = name.trim_start_matches('*').trim_start_matches("./");
+        if name != file {
+            continue;
+        }
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let hash = hash.to_ascii_lowercase();
+        if found.as_ref().is_some_and(|before| *before != hash) {
+            return None;
+        }
+        found = Some(hash);
+    }
+    found
+}
+
+/// Whether the file at `path` has the SHA-256 `expected` (hex).
+fn file_matches(path: &Path, expected: &str) -> bool {
+    known_bad::hash_file(path, MAX_INSTALLER)
+        .is_some_and(|digest| quarantine::to_hex(&digest).eq_ignore_ascii_case(expected))
+}
+
+/// The release Ollama's download link points to now, as (tag, link to `file` in it), found by
+/// following the link's redirects one at a time (HTTPS only, at most five). None otherwise.
+fn find_release(file: &str) -> Option<(String, String)> {
+    let http = https_agent(0).ok()?;
+    let mut url = OLLAMA_INSTALLER.to_string();
+    for _ in 0..5 {
+        if let Some(tag) = release_tag(&url, file) {
+            return Some((tag, url));
+        }
+        let response = http.head(&url).call().ok()?;
+        if !(300..400).contains(&response.status()) {
+            return None;
+        }
+        url = response.header("Location")?.to_string();
+    }
+    None
+}
+
+/// The checksum Ollama published for `file` in release `tag`, when its list can be read.
+fn published_hash(tag: &str, file: &str) -> Option<String> {
+    let http = https_agent(5).ok()?;
+    let response = http
+        .get(&format!("{RELEASES}{tag}/sha256sum.txt"))
+        .call()
+        .ok()?;
+    let mut list = String::new();
+    response
+        .into_reader()
+        .take(MAX_SUMS)
+        .read_to_string(&mut list)
+        .ok()?;
+    published_sha256(&list, file)
+}
+
+/// Downloads Ollama's installer into `to`. When its link leads to one of Ollama's GitHub
+/// releases that lists a SHA-256 for the file, the file is downloaded from that release and must
+/// match it, or it is deleted. Otherwise only the signature check that follows applies.
+fn download_ollama(to: &Path, report: &dyn Fn(SetupProgress)) -> Result<(), String> {
+    let Some((tag, url)) = find_release(INSTALLER_FILE) else {
+        return download(OLLAMA_INSTALLER, to, report);
+    };
+    download(&url, to, report)?;
+    match published_hash(&tag, INSTALLER_FILE) {
+        Some(expected) if !file_matches(to, &expected) => {
+            let _ = fs::remove_file(to);
+            Err(MISMATCH.to_string())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Whether Ollama's makers signed `path`, with a valid signature: another maker's valid
 /// signature does not do, and nor does a file in a protected folder that nobody signed.
 #[cfg(windows)]
@@ -1444,7 +1553,7 @@ fn install_ollama(report: &dyn Fn(SetupProgress)) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let dir = download_dir().ok_or("No folder to download Ollama to.")?;
     let setup = dir.join("OllamaSetup.exe");
-    download(OLLAMA_INSTALLER, &setup, report)?;
+    download_ollama(&setup, report)?;
     if !signed_by_ollama(&setup) {
         let _ = fs::remove_file(&setup);
         return Err(UNSIGNED.to_string());
@@ -1468,7 +1577,7 @@ fn install_ollama(report: &dyn Fn(SetupProgress)) -> Result<(), String> {
     let dir = download_dir().ok_or("No folder to download Ollama to.")?;
     let home = std::env::var_os("HOME").ok_or("No home folder.")?;
     let zip = dir.join("Ollama-darwin.zip");
-    download(OLLAMA_INSTALLER, &zip, report)?;
+    download_ollama(&zip, report)?;
     report(progress("install", "Installing Ollama", 0, 0));
     let unpacked = dir.join("unpacked");
     let _ = fs::remove_dir_all(&unpacked);
@@ -2290,6 +2399,82 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(consent_from(" agreed\n"), Consent::Agreed);
         assert!(NEEDS_CONSENT.contains("Install"));
+    }
+
+    #[test]
+    fn the_release_is_read_only_from_ollamas_own_release_links() {
+        let link = "https://github.com/ollama/ollama/releases/download/v0.40.19/OllamaSetup.exe";
+        assert_eq!(
+            release_tag(link, "OllamaSetup.exe").as_deref(),
+            Some("v0.40.19")
+        );
+        for bad in [
+            "https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe",
+            "https://github.com/evil/ollama/releases/download/v0.40.19/OllamaSetup.exe",
+            "http://github.com/ollama/ollama/releases/download/v0.40.19/OllamaSetup.exe",
+            "https://github.com/ollama/ollama/releases/download/v0.40.19/OllamaSetup.exe.bad",
+            "https://github.com/ollama/ollama/releases/download/v0.40.19/x/OllamaSetup.exe",
+            "https://github.com/ollama/ollama/releases/download//OllamaSetup.exe",
+            "https://github.com/ollama/ollama/releases/download/v0.40.19%2F..%2F/OllamaSetup.exe",
+            "https://ollama.com/download/OllamaSetup.exe",
+            "",
+        ] {
+            assert_eq!(release_tag(bad, "OllamaSetup.exe"), None, "{bad}");
+        }
+        let long = format!("{RELEASES}{}/OllamaSetup.exe", "v".repeat(100));
+        assert_eq!(release_tag(&long, "OllamaSetup.exe"), None);
+    }
+
+    #[test]
+    fn the_published_checksum_is_read_exactly() {
+        // The format of sha256sum.txt in Ollama's release v0.40.19 (2026-12-01).
+        let list = "\
+8b5714e2516809bd8b95d136d42846df2d98b87df514cd5508eb69b5e5f43143  ./OllamaSetup.exe
+0114b9f103d783b96f14390cf7f11d0fa360040b3ee9941f370fdee503cca308  ./ollama-windows-amd64.zip
+86ece905ada3d389e182426a77ac7dc4311c654ce578810be1a7fdfa9b9a3ef0  ./Ollama-darwin.zip
+";
+        assert_eq!(
+            published_sha256(list, "OllamaSetup.exe").as_deref(),
+            Some("8b5714e2516809bd8b95d136d42846df2d98b87df514cd5508eb69b5e5f43143")
+        );
+        assert_eq!(
+            published_sha256(list, "Ollama-darwin.zip").as_deref(),
+            Some("86ece905ada3d389e182426a77ac7dc4311c654ce578810be1a7fdfa9b9a3ef0")
+        );
+        // Not listed, malformed, or listed twice with different checksums: no checksum.
+        assert_eq!(published_sha256(list, "Ollama.dmg"), None);
+        assert_eq!(published_sha256("", "OllamaSetup.exe"), None);
+        assert_eq!(
+            published_sha256("xyz  ./OllamaSetup.exe", "OllamaSetup.exe"),
+            None
+        );
+        let twice = format!("{list}{}  ./OllamaSetup.exe\n", "0".repeat(64));
+        assert_eq!(published_sha256(&twice, "OllamaSetup.exe"), None);
+        let garbage = "\u{0}\u{ff}not a list at all\n".repeat(10_000);
+        assert_eq!(published_sha256(&garbage, "OllamaSetup.exe"), None);
+        // Upper-case hex and the binary-mode marker are read too.
+        let upper = format!("{}  *OllamaSetup.exe", "AB".repeat(32));
+        assert_eq!(
+            published_sha256(&upper, "OllamaSetup.exe"),
+            Some("ab".repeat(32))
+        );
+    }
+
+    #[test]
+    fn a_download_must_match_the_published_checksum() {
+        let dir = temp_folder("checksum");
+        let file = dir.join("OllamaSetup.exe");
+        fs::write(&file, b"abc").unwrap();
+        // SHA-256 of "abc".
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(file_matches(&file, abc));
+        assert!(file_matches(&file, &abc.to_ascii_uppercase()));
+        // One byte changed: no match.
+        fs::write(&file, b"abd").unwrap();
+        assert!(!file_matches(&file, abc));
+        assert!(!file_matches(&dir.join("missing.exe"), abc));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(MISMATCH.contains("deleted"));
     }
 
     #[test]

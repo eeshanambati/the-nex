@@ -1677,11 +1677,11 @@
     }
     grid.innerHTML = tiles.length
       ? tiles.join("")
-      : '<li class="trigger-empty">Nothing saved yet. Make your first one with a button above: it is saved here, in AegisMesh, as soon as it is learned.</li>';
+      : '<li class="trigger-empty">Nothing saved yet. Make one with a button above.</li>';
     const n = rhythms.list.length + signs.customs.length;
     $("trigger-count").textContent = n
-      ? `${n} saved in AegisMesh on this device · ${rhythms.list.length} rhythm${rhythms.list.length === 1 ? "" : "s"}, ${signs.customs.length} camera trigger${signs.customs.length === 1 ? "" : "s"}`
-      : "Your own rhythms, movements, expressions and hand signs, saved in AegisMesh on this device.";
+      ? `${n} saved on this device · ${rhythms.list.length} rhythm${rhythms.list.length === 1 ? "" : "s"}, ${signs.customs.length} camera trigger${signs.customs.length === 1 ? "" : "s"}`
+      : "Saved on this device only.";
   }
 
   function setCustomOn(name, on) {
@@ -1724,6 +1724,8 @@
 
   function goTo(id, focusId) {
     const target = $(id);
+    const part = target && target.closest("section[data-view]");
+    if (part && part.classList.contains("view-off")) showView(part.dataset.view, false);
     if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
     if (focusId) setTimeout(() => $(focusId) && $(focusId).focus({ preventScroll: true }), 450);
   }
@@ -2182,33 +2184,54 @@
     }, { passive: true });
   }
 
-  function watchSections() {
-    const links = [...document.querySelectorAll(".section-nav a")];
-    const byId = new Map(links.map((a) => [a.getAttribute("href").slice(1), a]));
-    const seen = new Map();
-    const io = new IntersectionObserver((entries) => {
-      for (const entry of entries) seen.set(entry.target.id, entry.isIntersecting ? entry.intersectionRatio : 0);
-      let best = null;
-      for (const id of byId.keys()) {
-        const ratio = seen.get(id) || 0;
-        if (ratio > 0 && (best === null || ratio > (seen.get(best) || 0))) best = id;
-      }
-      if (best) {
-        for (const [id, a] of byId) a.classList.toggle("active", id === best);
-        movePill();
-      }
-    }, { threshold: [0, 0.25, 0.5, 0.75, 1], rootMargin: "-60px 0px -35% 0px" });
-    for (const id of byId.keys()) {
-      const section = $(id);
-      if (section) io.observe(section);
+  // One part at a time. The others stay rendered, off screen and inert, so a camera watch that
+  // is running keeps getting frames while you look at another part.
+  const VIEWS = ["wearable", "triggers", "camera", "mesh", "checks"];
+  const VIEW_KEY = "aegismesh.view";
+
+  function showView(view, toTop) {
+    if (!VIEWS.includes(view)) view = VIEWS[0];
+    document.body.dataset.view = view;
+    for (const a of document.querySelectorAll(".section-nav a[data-view]")) {
+      const on = a.dataset.view === view;
+      a.classList.toggle("active", on);
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
+    for (const section of document.querySelectorAll("main section[data-view]")) {
+      const on = section.dataset.view === view;
+      section.classList.toggle("view-off", !on);
+      section.inert = !on;
+      if (on) section.classList.add("in");
+    }
+    try { sessionStorage.setItem(VIEW_KEY, view); } catch (e) { /* no storage */ }
+    try { history.replaceState(null, "", `#${view}`); } catch (e) { /* sandboxed */ }
+    movePill();
+    if (toTop !== false) window.scrollTo(0, 0);
+  }
+
+  function wireViews() {
+    for (const a of document.querySelectorAll(".section-nav a[data-view]")) {
+      a.addEventListener("click", (event) => {
+        event.preventDefault();
+        showView(a.dataset.view);
+      });
+    }
+    window.addEventListener("hashchange", () => {
+      const view = (location.hash || "").slice(1);
+      if (VIEWS.includes(view) && view !== document.body.dataset.view) showView(view);
+    });
+    let first = (location.hash || "").slice(1);
+    if (!VIEWS.includes(first)) {
+      try { first = sessionStorage.getItem(VIEW_KEY) || ""; } catch (e) { first = ""; }
+    }
+    showView(first, false);
   }
 
   async function init() {
     wire();
     wireTriggers();
     updateTeachHint();
-    watchSections();
+    wireViews();
     watchMotion();
     watchTheme();
     drawEnergyIdle();
@@ -2220,7 +2243,7 @@
     if (!connected()) {
       const banner = $("banner");
       banner.hidden = false;
-      banner.textContent = "Preview mode: the tap pad and camera work here, but recognition and simulations run in the desktop app. Open AegisMesh from The Nex (AegisMesh page) or the AegisMesh console.";
+      banner.textContent = "Preview: the tap pad and camera work here; recognition and simulations need the desktop app.";
       for (const id of ["tap-test", "cal-build", "bench-run", "zero-run", "audit-run", "mesh-run", "cam-record", "cam-selftest"]) $(id).title = "Needs the desktop app";
       state.defaults = {
         forms: [

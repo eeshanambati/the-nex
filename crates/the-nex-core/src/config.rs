@@ -50,8 +50,8 @@ Modes:
                             prints one JSON document and never changes anything
   --restore <ID>          restore a quarantined file by its quarantine ID
   --delete <ID>             permanently delete a quarantined file by its quarantine ID
-  --set <ENGINE>=<on|off>   toggle known_bad, zip_bomb, bin_ai, process_guard, canary or
-                            dry_run
+  --set <ENGINE>=<on|off>   toggle known_bad, zip_bomb, bin_ai, process_guard, canary,
+                            script_doc_check or dry_run
   --set scan_schedule=<off|daily|weekly>
                             run a report-only scan of Downloads and Desktop on a schedule
   --set removable=<on|off>  USB drive check: a quick look-only check of each USB drive
@@ -99,10 +99,12 @@ pub enum Engine {
     DryRun,
     // sprint F10: USB drive check
     Removable,
+    // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+    ScriptDocCheck,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 7] = [
+    pub const ALL: [Engine; 8] = [
         Engine::KnownBad,
         Engine::ZipBomb,
         Engine::BinAi,
@@ -111,6 +113,7 @@ impl Engine {
         Engine::DryRun,
         // sprint F10: USB drive check
         Engine::Removable,
+        Engine::ScriptDocCheck, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
     ];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -125,6 +128,8 @@ impl Engine {
             "dry_run" | "dryrun" => Some(Engine::DryRun),
             // sprint F10: USB drive check
             "removable" | "usb" | "usb_drive_check" => Some(Engine::Removable),
+            // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            "script_doc_check" | "script_doc" | "doc_check" => Some(Engine::ScriptDocCheck),
             _ => None,
         }
     }
@@ -139,6 +144,7 @@ impl Engine {
             Engine::DryRun => "dry_run",
             // sprint F10: USB drive check
             Engine::Removable => "removable",
+            Engine::ScriptDocCheck => "script_doc_check", // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
         }
     }
 }
@@ -440,6 +446,8 @@ pub struct RuntimeToggles {
     pub dry_run: bool,
     /// sprint F10: USB drive check (off by default; missing in older files: off).
     pub removable_enabled: bool,
+    // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging); off by default
+    pub script_doc_check_enabled: bool,
     /// Missing in files from before the schedule existed: off.
     #[serde(deserialize_with = "schedule::lenient")]
     pub scan_schedule: ScanSchedule,
@@ -454,6 +462,7 @@ impl Default for RuntimeToggles {
             process_guard_enabled: true,
             canary_enabled: true,
             dry_run: false,
+            script_doc_check_enabled: false, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
             scan_schedule: ScanSchedule::Off,
             // sprint F10: USB drive check
             removable_enabled: false,
@@ -472,6 +481,7 @@ impl RuntimeToggles {
             Engine::DryRun => self.dry_run,
             // sprint F10: USB drive check
             Engine::Removable => self.removable_enabled,
+            Engine::ScriptDocCheck => self.script_doc_check_enabled, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
         }
     }
 
@@ -485,6 +495,7 @@ impl RuntimeToggles {
             Engine::DryRun => self.dry_run = enabled,
             // sprint F10: USB drive check
             Engine::Removable => self.removable_enabled = enabled,
+            Engine::ScriptDocCheck => self.script_doc_check_enabled = enabled, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
         }
     }
 
@@ -604,6 +615,7 @@ pub struct LiveToggles {
     dry_run: AtomicBool,
     // sprint F10: USB drive check
     removable: AtomicBool,
+    script_doc_check: AtomicBool, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
     scan_schedule: AtomicU8,
     loaded_mtime: AtomicU64,
 }
@@ -619,6 +631,7 @@ impl LiveToggles {
             dry_run: AtomicBool::new(false),
             // sprint F10: USB drive check
             removable: AtomicBool::new(false),
+            script_doc_check: AtomicBool::new(false), // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
             scan_schedule: AtomicU8::new(0),
             loaded_mtime: AtomicU64::new(0),
         };
@@ -655,6 +668,9 @@ impl LiveToggles {
         // sprint F10: USB drive check
         self.removable
             .store(toggles.removable_enabled, Ordering::SeqCst);
+        // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+        self.script_doc_check
+            .store(toggles.script_doc_check_enabled, Ordering::SeqCst);
         self.scan_schedule
             .store(toggles.scan_schedule as u8, Ordering::SeqCst);
     }
@@ -671,6 +687,7 @@ impl LiveToggles {
             process_guard_enabled: self.process_guard.load(Ordering::SeqCst),
             canary_enabled: self.canary.load(Ordering::SeqCst),
             dry_run: self.dry_run.load(Ordering::SeqCst),
+            script_doc_check_enabled: self.script_doc_check.load(Ordering::SeqCst), // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
             scan_schedule: self.scan_schedule(),
             // sprint F10: USB drive check
             removable_enabled: self.removable.load(Ordering::SeqCst),

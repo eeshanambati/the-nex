@@ -1,5 +1,25 @@
 # Upgrade log
 
+## Sprint `sprint/core-antivirus`: one hour (core antivirus features and the audit fixes)
+
+- **Start: 2026-12-01 10:52:43 IST. Deadline: 11:52:43 IST.** Stop starting new work at 11:32 (minute 40), code
+  freeze at 11:42 (minute 50), pull request by 11:49 (minute 57), report by 11:52.
+- Base: `upgrade/real-antivirus` at 0bba159 (Round 2 with main 30a93f0 merged in), then merged
+  `feature/assistant-actions` (58ae6f9) and `fix/audit-findings` (6b59bf5). Node tests 9/9 pass, `cargo fmt --check`
+  passes (minute 1.5).
+- **Build strategy (decision).** Smart App Control on this PC blocks every locally built executable, so no Rust is
+  compiled or tested here: `cargo fmt`, Node and Python tests run locally, and GitHub CI (Windows and macOS) is the
+  only Rust compiler. Each feature branch is pushed so CI runs on it in parallel; the macOS runners queue.
+  12 threads, 14 GB RAM, 201 GB free disk.
+- **Lanes (decision).** One builder agent per feature F1 to F18, each in its own worktree
+  (`.worktrees/wt-<id>`, branch `sprint/<id>` from this branch) and its own temp folder; an independent critic per
+  feature; merges into this branch one at a time behind a lock (`%TEMP%\nex-sprint-merge.lock`), each followed by
+  `cargo fmt --check` and the Node tests. Agents edit shared files in small, local hunks on their own branch rather
+  than as patch files, and resolve conflicts at merge by keeping both sides (decision: git merges handle overlapping
+  lists better than hand-applied patches).
+- Round 2's pull request is owned by the session that built it (`upgrade/real-antivirus`, CI running); it opens it
+  when CI is green and does not merge it.
+
 Branch `upgrade/real-antivirus`.
 
 ## Scope of this pass

@@ -60,7 +60,7 @@
         <dl class="glass facts">
           <div><dt>Runs on</dt><dd>Windows and macOS</dd></div>
           <div><dt>Checks</dt><dd>On your computer</dd></div>
-          <div><dt>Account</dt><dd>Not needed for protection</dd></div>
+          <div><dt>Account</dt><dd>Optional</dd></div>
           <div><dt>Status</dt><dd>Hackathon project, not tested by a lab</dd></div>
         </dl>
       </div>
@@ -100,9 +100,9 @@
       <h2 id="diff">How it is different</h2>
       <dl>
         <div><dt>Explain, don't alarm</dt><dd>Every warning says what it found and why. You see the risk score and the reasons, so you can decide for yourself.</dd></div>
-        <div><dt>Your computer, your data</dt><dd>Many protection tools send your files, or fingerprints of them, to a company to be judged. The Nex does not. Its protection works without an account and without the internet. The app's window asks you to sign in.</dd></div>
+        <div><dt>Your computer, your data</dt><dd>Many protection tools send your files, or fingerprints of them, to a company to be judged. The Nex does not. Its protection works without an account and without the internet. Signing in is optional: it is only needed to see your other computers in one place.</dd></div>
         <div><dt>Everything can be undone</dt><dd>Suspicious files are moved somewhere safe, never deleted on their own. You can put any of them back after entering your computer's password.</dd></div>
-        <div><dt>People decide</dt><dd>Each protection has its own switch. Once signed in, you can see all your computers in one place and start a scan on another one.</dd></div>
+        <div><dt>People decide</dt><dd>Each protection has its own switch. If you choose to sign in, you can see all your computers in one place and start a scan on another one.</dd></div>
         <div><dt>Say what it can't do</dt><dd>It makes mistakes. In our own tests the New program check (AI) wrongly flagged about 1 in 175 safe Windows programs (0.57%) from apps it had not learned from. On a public research set of safe Windows programs without a maker's signature (EMBER2024) it flagged about 1 in 45 (2.2%). On Windows, programs with a valid maker's signature are not judged by the AI. These numbers say how often it is wrong about safe programs, not how much harmful software it catches. They were measured before release on Windows programs only, and the released AI is trained again by our automatic build, so it can differ slightly. No independent lab has tested it. <a href="https://github.com/eeshanambati/the-nex/blob/v0.5.0/README.md#binary-ai" rel="noopener noreferrer">How we measured (README.md, "Binary AI")</a></dd></div>
         <div><dt>Quiet by default</dt><dd>No ads, no cookies and no visitor statistics. The app speaks up when something needs you and stays out of the way the rest of the time.</dd></div>
       </dl>
@@ -121,29 +121,71 @@
           <div><dt>Trusted work folders</dt><dd>If you write your own programs, you can mark your project folders as trusted, with an administrator's approval. Anything found there is reported to you and never acted on.</dd></div>
           <div><dt>Nothing is deleted without you</dt><dd>Suspicious files are moved somewhere safe. You can put any of them back after entering your computer's password.</dd></div>
           <div><dt>Quick check any time</dt><dd>Start a quick scan from the app, or from the menu bar on a Mac.</dd></div>
-          <div><dt>Help assistant</dt><dd>Ask questions about your protection in plain words, and it can take you to the right page of the app. Its AI runs on your computer through Ollama, so what you type stays on your computer. Setting it up downloads Ollama and an AI model (details on the <a href="privacy.html">privacy page</a>).</dd></div>
-          <div><dt>NexWard</dt><dd>A demo of a wearable that calls for help. It is only a simulation.</dd></div>
+          <div><dt>Help assistant</dt><dd>Ask questions about your protection in plain words, and it can take you to the right page of the app. Its AI runs on your computer through Ollama, so what you type stays on your computer. The app asks you first: only if you say yes does it download Ollama and an AI model (details on the <a href="privacy.html">privacy page</a>).</dd></div>
+          <div><dt>NexWard</dt><dd>A silent SOS helper, here as a page and also as its own free app. A secret tap rhythm or hand sign sends an encrypted alert to a computer you paired on the same network. It never calls emergency services. <a href="#nexward">More about NexWard</a></dd></div>
         </dl>
       </div>
     </section>
 
+    <section class="wrap nexward" id="nexward" aria-labelledby="nw-h">
+      <h2 id="nw-h">NexWard: a silent SOS helper</h2>
+      <p>NexWard helps you ask for help without saying a word. You choose a secret signal: a tap rhythm on the screen, the same rhythm tapped in front of your webcam, or a hand sign. When NexWard recognises it, it sends an encrypted alert to a computer you paired with it on the same network, for example the computer of someone you trust at home.</p>
+      <div class="nw-cols">
+        <div>
+          <h3>What it does</h3>
+          <ul>
+            <li>Recognises your secret tap rhythm or hand sign on your own computer. Camera pictures are never recorded or sent.</li>
+            <li>Sends an encrypted alert to the computer you paired, only while you have sending switched on.</li>
+            <li>Runs as its own free app, and is also a page inside The Nex.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>What it never does</h3>
+          <ul>
+            <li>It does not call emergency services, the police or anyone else. In an emergency, call your local emergency number yourself if you can.</li>
+            <li>It has no GPS.</li>
+            <li>It does not work with real rings or bracelets yet. The ring, bracelet and tag in the app are a simulation.</li>
+            <li>It cannot promise the alert arrives. Both computers must be switched on and on the same network, and some school or public Wi-Fi blocks this.</li>
+          </ul>
+        </div>
+      </div>
+      <details class="nw-how">
+        <summary>How it works</summary>
+        <p>The tap rhythm is checked against the one you taught it. Hand signs are recognised by MediaPipe, a vision library that runs on your computer. The alert is encrypted before it leaves your computer and goes straight to the paired computer over your local network, never through a server. While sending is on, NexWard also sends a small regular signal (a heartbeat) so the paired computer knows the link still works. Other devices on the same network can see that your computer is sending something, even though they cannot read the alert. The encryption is the project's own design and has not been checked by an outside expert. The wearables in the app (ring, bracelet, clothing tag) and their Bluetooth link are simulated.</p>
+      </details>
+      <p class="nw-get"><a class="btn" href="#download">Get NexWard</a></p>
+    </section>
+
     <section class="wrap privacy" aria-labelledby="priv">
       <h2 id="priv">Privacy</h2>
-      <p>This website does not track you: no cookies and no visitor statistics. The app never uploads your files. When you sign in to the app, a short summary of each computer is stored online so you can see it from the others. The <a href="privacy.html">privacy page</a> has every detail.</p>
+      <p>This website does not track you: no cookies and no visitor statistics. The app never uploads your files. Signing in is optional. If you sign in, a short summary of each computer is stored online so you can see it from the others. NexWard sends nothing to any server: only an encrypted alert, and a small signal that the link still works, over your own network to the computer you paired, and only while sending is on. The <a href="privacy.html">privacy page</a> has every detail.</p>
     </section>
 
     <section class="wrap dl" id="download" aria-labelledby="dl-h">
       <h2 id="dl-h">Download</h2>
       <div class="dl-area">
-        <div class="dl-row">
-          <a class="btn" data-os="windows" href="https://github.com/eeshanambati/the-nex/releases/download/v0.5.0/TheNexSetup.exe" rel="noopener noreferrer">Download for Windows</a>
-          <a class="btn" data-os="mac" href="https://github.com/eeshanambati/the-nex/releases/download/v0.5.0/TheNex.pkg" rel="noopener noreferrer">Download for Mac</a>
+        <div class="dl-block">
+          <h3>The Nex</h3>
+          <div class="dl-row">
+            <a class="btn" data-os="windows" href="https://github.com/eeshanambati/the-nex/releases/download/v0.6.0/TheNexSetup.exe" rel="noopener noreferrer">Download for Windows</a>
+            <a class="btn" data-os="mac" href="https://github.com/eeshanambati/the-nex/releases/download/v0.6.0/TheNex.pkg" rel="noopener noreferrer">Download for Mac</a>
+          </div>
+          <!-- Lead: add the measured v0.6.0 installer sizes (MB) to the notes in this download area after the release exists. -->
+          <p class="dl-note">Windows 10/11, 64-bit. Mac: Apple Silicon, installer, or <a href="https://github.com/eeshanambati/the-nex/releases/download/v0.6.0/TheNex.dmg" rel="noopener noreferrer">the .dmg</a>.</p>
         </div>
-        <p class="dl-note">Windows 10/11, 64-bit, 22 MB. Mac: Apple Silicon, installer, 25 MB, or <a href="https://github.com/eeshanambati/the-nex/releases/download/v0.5.0/TheNex.dmg" rel="noopener noreferrer">the .dmg</a> (27 MB).</p>
-        <p class="dl-note">Version 0.5.0. Built and tested automatically on Windows and macOS. <a href="https://github.com/eeshanambati/the-nex/releases/tag/v0.5.0" rel="noopener noreferrer">What's new</a>.</p>
+        <div class="dl-block">
+          <h3>NexWard</h3>
+          <div class="dl-row">
+            <a class="btn" data-os="windows" href="https://github.com/eeshanambati/the-nex/releases/download/v0.6.0/NexWardSetup.exe" rel="noopener noreferrer">Download NexWard for Windows</a>
+            <a class="btn" data-os="mac" href="https://github.com/eeshanambati/the-nex/releases/download/v0.6.0/NexWard.dmg" rel="noopener noreferrer">Download NexWard for Mac</a>
+          </div>
+          <p class="dl-note">The <a href="#nexward">silent SOS helper</a> as its own app. You only need it if you want NexWard without The Nex: it is already a page inside The Nex.</p>
+          <p class="dl-note">Windows 10/11, 64-bit: installs for your account only and appears in the Start menu. Windows may ask to allow NexWard on the network: choose Private networks. Mac (Apple Silicon): open the .dmg and drag NexWard to Applications. It asks to use the camera the first time you use the webcam or hand signs.</p>
+        </div>
+        <p class="dl-note">Version 0.6.0. Built and tested automatically on Windows and macOS. <a href="https://github.com/eeshanambati/the-nex/releases/tag/v0.6.0" rel="noopener noreferrer">What's new</a>.</p>
         <p class="dl-note">The installers do not carry an approved developer signature yet, so your computer shows a warning the first time. Windows: choose "More info", then "Run anyway". Mac: open System Settings, Privacy &amp; Security, and choose "Open Anyway".</p>
       </div>
-      <p class="mobile-note">The Nex runs on Mac and Windows computers. Open this page on your computer to download it.</p>
+      <p class="mobile-note">The Nex and NexWard run on Mac and Windows computers. Open this page on your computer to download them.</p>
     </section>
   </main>
   <footer class="foot">

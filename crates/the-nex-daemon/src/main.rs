@@ -7,6 +7,7 @@ use the_nex_core::allowlist::{self, AllowedFile};
 use the_nex_core::bin_ai::BinaryAiScanner;
 use the_nex_core::config::{self, AppConfig, CliArgs, Mode, RuntimeToggles};
 use the_nex_core::engine;
+use the_nex_core::protection_events::{self, Who}; // sprint F15: Protection changed
 use the_nex_core::quarantine::{self, QuarantineMeta, Severity, ThreatEvent};
 use the_nex_core::skiplist::{self, Places};
 use the_nex_core::{canary, logger, notifier, platform};
@@ -299,9 +300,12 @@ fn update_settings(args: &CliArgs, change: impl FnOnce(&mut RuntimeToggles)) -> 
             return ExitCode::FAILURE;
         }
     };
+    let before = toggles; // sprint F15: Protection changed
     change(&mut toggles);
     match toggles.save(&cfg.settings_file) {
         Ok(()) => {
+            // sprint F15: Protection changed
+            protection_events::settings_changed(&cfg, Some(&before), &toggles, Who::CommandLine);
             println!(
                 "{}",
                 serde_json::to_string_pretty(&toggles).unwrap_or_default()

@@ -567,6 +567,8 @@ pub fn remove_from(kind: Places, cfg: &AppConfig, path: &Path) -> io::Result<boo
 fn save(kind: Places, cfg: &AppConfig, places: &[SkippedPlace]) -> io::Result<()> {
     let body = serde_json::to_vec_pretty(places).map_err(io::Error::other)?;
     config::write_atomic(kind.file(cfg), &body)?;
+    // sprint F15: Protection changed (its own change is never a tamper alert)
+    crate::protection_events::remember(cfg);
     kind.live(cfg).refresh();
     Ok(())
 }

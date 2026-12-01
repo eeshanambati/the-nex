@@ -50,6 +50,7 @@
     RANSOMWARE_SUSPECT: "A program changed many files in a way that looks like ransomware.",
     QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
     QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
+    PROTECTION_CHANGED: "A protection setting or list was changed, or the background protection started or stopped. \"Changed outside The Nex\" means a protection file was edited by something other than the app: check it is what you expect. Nothing was changed back.", // sprint F15: Protection changed
   };
   // Phrases -> threat types, most specific first.
   const TYPE_ALIASES = [
@@ -60,6 +61,7 @@
     [/lotl|living[ _-]off[ _-]the[ _-]land|sneaky[ _-]?command/, ["LOTL_SCRIPT"]],
     [/ransomware[ _-]?canary|tripwire/, ["RANSOMWARE_CANARY"]],
     [/ransomware[ _-]?suspect/, ["RANSOMWARE_SUSPECT"]],
+    [/protection[ _-]?changed|tamper/, ["PROTECTION_CHANGED"]], // sprint F15: Protection changed
     [/quarantine[ _-]?restore/, ["QUARANTINE_RESTORE"]],
     [/quarantine[ _-]?delete/, ["QUARANTINE_DELETE"]],
     [/ransomware/, ["RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT"]],

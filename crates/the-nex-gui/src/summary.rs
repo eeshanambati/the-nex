@@ -81,8 +81,19 @@ pub async fn set_scan_schedule(schedule: String) -> Result<ScheduleInfo, String>
     blocking(move || {
         let schedule = ScanSchedule::parse(&schedule).ok_or("Choose off, daily or weekly")?;
         let cfg = config();
+        // sprint F15: Protection changed
+        let before = RuntimeToggles::load(&cfg.settings_file).ok();
         match RuntimeToggles::update(&cfg.settings_file, |t| t.scan_schedule = schedule) {
-            Ok(_) => {}
+            Ok(after) => {
+                // sprint F15: Protection changed (the elevated `--set` logs its own change)
+                let who = the_nex_core::protection_events::Who::App;
+                the_nex_core::protection_events::settings_changed(
+                    &cfg,
+                    before.as_ref(),
+                    &after,
+                    who,
+                );
+            }
             Err(e) if is_permission_error(&e) => {
                 elevated(&["--set", &format!("scan_schedule={}", schedule.key())])?
             }

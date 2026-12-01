@@ -25,6 +25,7 @@ use the_nex_core::canary;
 use the_nex_core::config::{self, AppConfig, Engine, RuntimeToggles, ZipLimits};
 use the_nex_core::engine::{self, QuickScanReport, ScanKind};
 use the_nex_core::platform;
+use the_nex_core::protection_events::{self, Who}; // sprint F15: Protection changed
 use the_nex_core::quarantine::{self, QuarantineMeta, Severity, ThreatEvent};
 use the_nex_core::scan_jobs::{self, ScanProgress};
 use the_nex_core::skiplist::{self, SkippedPlace};
@@ -519,9 +520,11 @@ fn count_threats(mut reader: impl BufRead, day_starts: &[i64]) -> io::Result<Thr
         };
         let day = day_starts.partition_point(|&s| s <= event.timestamp.timestamp_millis());
         // A scan's own summary is not a threat, and neither is a note (LOW).
+        // sprint F15: nor a "Protection changed" tamper alert.
         if event.severity == Severity::Low
             || day == 0
             || summary::is_scan_summary(&event.threat_type)
+            || event.threat_type == protection_events::EVENT
         {
             continue;
         }
@@ -567,8 +570,14 @@ async fn toggle_engine(engine: String, enabled: bool) -> Result<RuntimeToggles, 
     blocking(move || {
         let engine = Engine::parse(&engine).ok_or_else(|| format!("unknown engine: {engine}"))?;
         let cfg = config();
+        // sprint F15: Protection changed
+        let before = RuntimeToggles::load(&cfg.settings_file).ok();
         match RuntimeToggles::update(&cfg.settings_file, |t| t.set(engine, enabled)) {
-            Ok(toggles) => Ok(toggles),
+            Ok(toggles) => {
+                // sprint F15: Protection changed (the elevated `--set` logs its own change)
+                protection_events::settings_changed(&cfg, before.as_ref(), &toggles, Who::App);
+                Ok(toggles)
+            }
             Err(e) if is_permission_error(&e) => {
                 let switch = format!("{}={}", engine.key(), if enabled { "on" } else { "off" });
                 elevated(&["--set", switch.as_str()])?;

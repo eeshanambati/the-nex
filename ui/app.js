@@ -59,6 +59,8 @@ const TYPE_LABELS = {
   QUARANTINE_DELETE: "Deleted",
   ALLOWLIST: "Always allowed",
   NEVER_SCAN: "Never scan",
+  WORK_FOLDER: "Trusted work folder", // sprint F15: Protection changed
+  PROTECTION_CHANGED: "Protection changed", // sprint F15: Protection changed
 };
 function typeLabel(type) {
   return TYPE_LABELS[type] || String(type || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -123,6 +125,7 @@ const TYPE_NOTES = {
   QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
   QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
   SCHEDULED_SCAN: "A scan The Nex started by itself on your schedule. It only reports what it finds and never moves or deletes anything.",
+  PROTECTION_CHANGED: "A protection setting or list was changed, or the background protection started or stopped. \"Changed outside The Nex\" means a protection file was edited by something other than the app: check it is what you expect. Nothing was changed back.", // sprint F15: Protection changed
 };
 
 const $ = (id) => document.getElementById(id);

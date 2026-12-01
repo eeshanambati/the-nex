@@ -11,6 +11,8 @@ pub mod logger;
 pub mod notifier;
 pub mod platform;
 pub mod process_guard;
+// sprint F15: Protection changed
+pub mod protection_events;
 pub mod quarantine;
 pub mod scan_jobs;
 pub mod schedule;

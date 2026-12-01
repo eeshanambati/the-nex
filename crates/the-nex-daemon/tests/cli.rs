@@ -217,6 +217,40 @@ fn set_writes_settings_json() {
     assert!(toggles.bin_ai_enabled && toggles.process_guard_enabled && toggles.canary_enabled);
 }
 
+// sprint F15: Protection changed. One `--set` that changes a setting is one event; the same
+// `--set` again changes nothing and logs nothing.
+#[test]
+fn set_logs_one_protection_changed_event_per_real_change() {
+    // A privileged run ignores THENEX_DATA_DIR (see `set_writes_settings_json`).
+    if the_nex_core::config::running_privileged() {
+        return;
+    }
+    let sandbox = Sandbox::new("setlog");
+    for _ in 0..2 {
+        let output = sandbox.run(&["--set", "canary=off"]);
+        assert!(output.status.success(), "{}", describe(&output));
+    }
+    // Without --log-file the event log is the data folder's own.
+    let log = sandbox
+        .path()
+        .join("data")
+        .join("logs")
+        .join("events.jsonl");
+    let events: Vec<ThreatEvent> = quarantine::read_recent_events(&log, 1 << 20)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.threat_type == the_nex_core::protection_events::EVENT)
+        .collect();
+    assert_eq!(events.len(), 1, "{events:#?}");
+    assert_eq!(events[0].target, "Ransomware tripwire");
+    assert!(
+        events[0].details.contains("on -> off"),
+        "{}",
+        events[0].details
+    );
+    assert!(events[0].details.contains("changed_by=command_line"));
+}
+
 #[test]
 fn scan_file_explains_verdicts_and_changes_nothing() {
     let sandbox = Sandbox::new("scanfile");

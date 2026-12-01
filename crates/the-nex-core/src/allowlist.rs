@@ -573,6 +573,8 @@ pub fn remove(cfg: &AppConfig, sha256: &str) -> io::Result<bool> {
 fn save(cfg: &AppConfig, entries: &[AllowedFile]) -> io::Result<()> {
     let body = serde_json::to_vec_pretty(entries).map_err(io::Error::other)?;
     config::write_atomic(&cfg.allowed_file, &body)?;
+    // sprint F15: Protection changed (its own change is never a tamper alert)
+    crate::protection_events::remember(cfg);
     cfg.allowed.refresh();
     Ok(())
 }

@@ -985,6 +985,8 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
         cfg.is_dry_run(),
         cfg.model_path.display()
     ));
+    // sprint F15: Protection changed (tamper check, then "started")
+    crate::protection_events::service_started(&cfg);
 
     let started_at = Utc::now();
     let cfg = Arc::new(cfg);
@@ -1120,6 +1122,8 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
     }
 
     logger::info("The Nex stopping");
+    // sprint F15: Protection changed
+    crate::protection_events::service_stopped(&cfg);
     // A scan in progress stops at the next file and is waited for, so shutdown (or an update)
     // never cuts one off mid-write; a scheduled one is simply retried later.
     jobs.cancel();

@@ -16,7 +16,8 @@ antivirus: keep that switched on.
 - A first install starts in **Look-only mode (dry run)**: The Nex tells you what it finds but
   never stops, moves or deletes anything. A reinstall keeps your earlier settings. When you are
   happy with what it reports, switch Look-only mode off in Settings > Protection.
-- The app opens only after you sign in with an online account (see "What The Nex cannot do").
+- No account is needed: the app opens straight to its dashboard. Signing in is optional and only adds
+  the Computers page (see "What The Nex cannot do").
 
 ## The five checks
 
@@ -91,10 +92,13 @@ is not recognised as removable).
   Access, see INSTALL.md). Every program that starts is scored by the AI wherever its file is,
   and at 90% or more it is stopped and its file goes to quarantine. A Full Scan looks everywhere
   else, and only reports.
-- The app opens only after you sign in with an online account (Supabase). While you are signed
-  in it sends a short device summary every 60 seconds and checks for commands every 15 seconds,
-  so the service sees your IP address and when you use it. Device records stay after you
-  uninstall until you remove them. Protection itself runs on your computer, signed in or not.
+- Signing in (Supabase) is optional. Signed out, the app sends nothing to that service. While you
+  are signed in it sends a short device summary when it changes (at most every 2 minutes, otherwise
+  every 15 minutes) and checks for commands every 30 seconds to 5 minutes, so the service sees your
+  IP address and when you use it. A command from another computer can take up to 5 minutes to
+  start. Device records stay after you uninstall until you remove them; asking to delete your
+  account needs a server function that is written but not deployed yet. Protection itself runs on
+  your computer, signed in or not.
 - It is not signed with a paid code-signing certificate, so Windows SmartScreen, macOS
   Gatekeeper and school or work security tools may warn about it or block it.
 - It cannot update itself. New versions are on the Releases page.

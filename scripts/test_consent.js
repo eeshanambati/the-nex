@@ -170,6 +170,11 @@ async function openApp(status) {
     const reply = core.consentAnswer(huge);
     const text = JSON.stringify(reply.parts);
     check("huge or malformed sizes and names are cut short, and no number is invented", text.length < 4000 && /its size shows while it downloads/.test(text) && reply.buttons.map((b) => b.act).join() === "consent_yes,consent_no");
+    const shownAsSize = ["", "2", null, -1, 0, Infinity, NaN, {}].filter((bad) => {
+      const t = JSON.stringify(core.consentAnswer({ ...READY, suggestion: { ...READY.suggestion, download_gb: bad } }).parts);
+      return !/its size shows while it downloads/.test(t) || /about 0\.0 GB|about -/.test(t);
+    });
+    check("odd model sizes (empty, text, null, zero, negative, infinite) are never shown as a size", shownAsSize.length === 0, shownAsSize.map(String).join(", "));
     const none = core.consentAnswer(null);
     check("no status: the question still works and makes up no model size", /an AI model that fits this computer/.test(JSON.stringify(none.parts)) && /its size shows while it downloads/.test(JSON.stringify(none.parts)));
   }

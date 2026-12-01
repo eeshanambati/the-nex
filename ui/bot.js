@@ -328,7 +328,7 @@
   const agreed = (st) => Boolean(st && st.consent === "agreed");
   function consentAnswer(st) {
     const s = (st && st.suggestion) || {};
-    const size = Number.isFinite(Number(s.download_gb)) && s.download_gb !== null && s.download_gb !== undefined ? `about ${Number(s.download_gb).toFixed(1)} GB` : "its size shows while it downloads";
+    const size = typeof s.download_gb === "number" && Number.isFinite(s.download_gb) && s.download_gb > 0 ? `about ${s.download_gb.toFixed(1)} GB` : "its size shows while it downloads";
     const model = clip(s.label, 60) || "an AI model that fits this computer";
     const installer = clip(st && st.installer_size, 40) || "about 2 GB";
     const parts = [

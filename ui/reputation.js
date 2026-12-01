@@ -8,7 +8,7 @@
   "use strict";
 
   const NOT_ACTIVE = "Not active yet: no reputation server set up.";
-  const TECH = "Advanced: opt-in cloud reputation lookup. Sends {\"sha256\": \"<64 hex>\"} by HTTPS POST to the server named by an administrator in reputation_server.json (protected data folder). No redirects, 8-second limit, answers over 4 KB are ignored. Files on the never-scan list or in trusted work folders are never looked up.";
+  const TECH = "Advanced: opt-in cloud reputation lookup. Sends {\"sha256\": \"<64 hex>\"} by HTTPS POST to the server named by an administrator in reputation_server.json (protected data folder). No redirects, 8-second limit, answers over 4 KB are ignored. Files on the never-scan list or in trusted work folders are never looked up. The server sees the request's IP address and time, as with any web request.";
 
   /** What the Settings card shows for a status from the app (anything malformed counts as not set up). */
   function describe(status) {
@@ -25,7 +25,7 @@
   function consentText(host) {
     const where = host ? `the reputation server set up for this app (${host})` : "the reputation server set up for this app";
     return [
-      ["What is sent", "Only a fingerprint of each file you check: a 64-character code (a SHA-256 hash) that stands for the file. Never the file's name, where it is, what is inside it, or anything about you or this computer."],
+      ["What is sent", "Only a fingerprint of each file you check: a 64-character code (a SHA-256 hash) that stands for the file. Never the file's name, where it is or what is inside it. Like any website, the server can also see your internet (IP) address and when you asked."],
       ["Who gets it", `${where.charAt(0).toUpperCase()}${where.slice(1)}.`],
       ["How often", "Once for each file you drop on The Nex to check. Nothing is sent in the background."],
       ["What you get", "A note on the result: known harmful, known safe, or not seen before. It never moves or deletes anything."],

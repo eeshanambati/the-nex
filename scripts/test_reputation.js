@@ -33,6 +33,7 @@ assert.deepStrictEqual(terms, ["What is sent", "Who gets it", "How often", "What
 const all = consent.map(([, text]) => text).join(" ");
 assert.ok(all.includes("Only a fingerprint"));
 assert.ok(all.includes("Never the file's name"));
+assert.ok(all.includes("internet (IP) address"));
 assert.ok(all.includes("rep.example.org"));
 assert.ok(all.includes("Nothing is sent in the background"));
 assert.ok(all.includes("never moves or deletes"));

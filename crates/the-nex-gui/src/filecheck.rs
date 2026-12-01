@@ -219,8 +219,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
     let window = window.clone();
     let paths = paths.clone();
-    crate::reputation::note_dropped(&paths); // sprint F16: online file check (only dropped files)
-                                             // Not on the event loop: a check can take seconds.
+    // sprint F16: online file check (only dropped files)
+    crate::reputation::note_dropped(&paths);
+    // Not on the event loop: a check can take seconds.
     std::thread::spawn(move || {
         let outcome = match claim() {
             None => Outcome {

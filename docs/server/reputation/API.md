@@ -15,7 +15,8 @@ User-Agent: TheNex-online-file-check/1
 ```
 
 The body is exactly one key, `sha256`. The app never sends a file name, path, contents, size,
-account, device name or any identifier. There are no cookies and no `Authorization` header (the app
+account, device name or any identifier. Like any web request, the server can see the computer's IP
+address and the time of the request. There are no cookies and no `Authorization` header (the app
 ships no keys). The server must reject any other shape with `400`.
 
 ## The answer

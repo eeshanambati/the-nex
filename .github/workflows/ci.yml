@@ -183,12 +183,13 @@ jobs:
 
       # Rust and the Python code that built the training data must compute identical features
       # on real files, the model must stay quiet on this runner's own system programs, and our
-      # binaries and installer must score clean.
+      # binaries and installers (The Nex's and NexWard's, so The Nex never stops NexWard) must
+      # score clean.
       - name: Binary AI parity and false-positive check
         if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         run: |
           python -m pip install --disable-pip-version-check pefile
-          python scripts/check_feature_parity.py --binary target\release\the-nex.exe --extra target\release\the-nex.exe --extra target\release\the-nex-gui.exe --extra target\TheNexSetup.exe
+          python scripts/check_feature_parity.py --binary target\release\the-nex.exe --extra target\release\the-nex.exe --extra target\release\the-nex-gui.exe --extra target\TheNexSetup.exe --extra target\release\nexward-gui.exe --extra target\NexWardSetup.exe
 
       # Every NexWard scenario for every form factor, in a sandbox that must stay empty.
       - name: NexWard simulation verification
@@ -286,7 +287,9 @@ jobs:
           }
           if (Test-Path $shortcut) { throw 'uninstaller left the Start menu shortcut behind' }
           if (Get-ItemProperty $key -ErrorAction SilentlyContinue) { throw 'still listed in Apps & Features' }
-          Remove-Item -Recurse -Force $dir
+          $left = @(Get-ChildItem $dir -Force -ErrorAction SilentlyContinue | Where-Object Name -ne 'Uninstall NexWard.exe')
+          if ($left.Count) { throw "uninstaller left $($left.Name -join ', ') behind" }
+          Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
           "install + uninstall OK"
 
       - uses: actions/upload-artifact@v7
@@ -434,7 +437,7 @@ jobs:
         if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
         run: |
           BIN=target/macos/TheNex.app/Contents/MacOS
-          python scripts/check_feature_parity.py --binary "$BIN/the-nex" --extra "$BIN/the-nex" --extra "$BIN/the-nex-gui" --max-fpr 0.05 --max-fpr-third-party 0.05
+          python scripts/check_feature_parity.py --binary "$BIN/the-nex" --extra "$BIN/the-nex" --extra "$BIN/the-nex-gui" --extra target/release/nexward-gui --max-fpr 0.05 --max-fpr-third-party 0.05
 
       - uses: actions/upload-artifact@v7
         if: always()

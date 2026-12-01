@@ -11,8 +11,11 @@
 //! goes through the engine's usual checks.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use notify::{RecommendedWatcher, Watcher};
 
 use crate::config::{AppConfig, Engine};
 use crate::platform;
@@ -220,6 +223,38 @@ fn add_dirs(plan: &mut Vec<(PathBuf, bool)>, dirs: Vec<PathBuf>) {
             plan.push((dir, true));
         }
     }
+}
+
+/// The hook in `engine::refresh_watches`: once the switch is off (or the engine watches one chosen
+/// folder only), the attachment folders this feature added stop being watched at the next
+/// rediscovery, instead of staying watched until the service restarts.
+pub fn unwatch_when_off(
+    cfg: &AppConfig,
+    watcher: &mut RecommendedWatcher,
+    watched: &mut HashMap<String, PathBuf>,
+) {
+    if cfg.watch_dir.is_none() && cfg.engine_enabled(Engine::Attachments) {
+        return;
+    }
+    let os = MailPlatform::current();
+    watched.retain(|_, dir| {
+        if is_location_root(os, dir) {
+            let _ = watcher.unwatch(dir);
+            false
+        } else {
+            true
+        }
+    });
+}
+
+/// True when `dir` is itself one of the mail-only locations of `os` (not a folder inside one).
+fn is_location_root(os: MailPlatform, dir: &Path) -> bool {
+    let key = text_key(dir);
+    let key = key.trim_end_matches('/');
+    locations(os)
+        .iter()
+        .filter(|loc| !loc.already_watched)
+        .any(|loc| key.ends_with(&format!("/{}", loc.rel.join("/").to_lowercase())))
 }
 
 /// Lower-case, forward slashes: compared by text only, so it costs no disk access per file.
@@ -465,6 +500,44 @@ mod tests {
             Path::new(&long)
         ));
         assert!(started.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn switching_off_stops_watching_the_attachment_folders() {
+        let root = temp_home("unwatch");
+        let rel = match MailPlatform::current() {
+            MailPlatform::Windows => OUTLOOK,
+            MailPlatform::Mac => APPLE_MAIL,
+        };
+        let mail = make(&root.join("home"), rel);
+        let other = make(&root, &["Downloads"]);
+        let mut watcher =
+            notify::recommended_watcher(|_: notify::Result<notify::Event>| {}).unwrap();
+        let mut watched = HashMap::new();
+        for dir in [&mail, &other] {
+            watcher
+                .watch(dir, notify::RecursiveMode::Recursive)
+                .unwrap();
+            watched.insert(platform::path_key(dir), dir.clone());
+        }
+        let on = cfg_in(&root, true);
+        unwatch_when_off(&on, &mut watcher, &mut watched);
+        assert_eq!(watched.len(), 2, "kept while the switch is on");
+        let off = cfg_in(&root, false);
+        unwatch_when_off(&off, &mut watcher, &mut watched);
+        assert_eq!(watched.into_values().collect::<Vec<_>>(), vec![other]);
+        assert!(is_location_root(
+            MailPlatform::Windows,
+            Path::new(r"C:\Users\Sam\AppData\Local\Microsoft\Windows\INetCache\Content.Outlook\")
+        ));
+        assert!(!is_location_root(
+            MailPlatform::Windows,
+            Path::new(
+                r"C:\Users\Sam\AppData\Local\Microsoft\Windows\INetCache\Content.Outlook\AB12"
+            )
+        ));
+        drop(watcher);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

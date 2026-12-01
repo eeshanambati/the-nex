@@ -815,6 +815,7 @@ fn refresh_watches(
     watched: &mut HashMap<String, PathBuf>,
     plan: &[(PathBuf, bool)],
 ) {
+    crate::attachments::unwatch_when_off(cfg, watcher, watched); // sprint F17: attachment folders
     watched.retain(|_, dir| {
         // Gone, or put on the never-scan list.
         if dir.is_dir() && !cfg.is_skipped(dir) {

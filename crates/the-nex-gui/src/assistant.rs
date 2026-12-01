@@ -127,8 +127,8 @@ look inside files or folders, or see what is inside an app's windows.";
 const APP_FACTS: &str = "\
 About The Nex: it protects this computer with five checks, each switched on or off in Settings, \
 Protection. Known malware (shown as the Known threats check) compares files with a list of known \
-malware; while no threat list is installed it is not active yet (no threat list installed), because \
-it has nothing to compare with, and it does not count as on. Trick zip files spots zip \
+malware; until a list is installed it shows Not active yet: no threat list installed, because it \
+has nothing to compare with, and it does not count as on. Trick zip files spots zip \
 files built to fill up the disk. New programs lets an AI on this computer score programs from \
 unknown makers. Dangerous commands stops built-in tools such as PowerShell when they are started \
 the way attacks use them. Ransomware decoys are hidden files that raise the alarm when something \

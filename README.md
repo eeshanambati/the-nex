@@ -30,6 +30,15 @@ antivirus: keep that switched on.
 
 Each can be switched off on its own in Settings > Protection.
 
+## The assistant (Nex)
+
+A chat panel in the app. Questions about your protection (am I protected, the latest threats,
+quarantine, what a warning means) are answered from the app's own data, never guessed by an AI.
+Everything else can go to a local AI (Ollama) that runs on your own computer, so what you type
+never leaves it. The local AI is optional: the app asks before downloading or installing anything,
+and installs it only if it is signed by Ollama itself. The assistant cannot change settings, scans
+or files; anything it offers to open (a page of the app, a program) happens only when you click.
+
 ## If you write code
 
 Trust your project folders: Settings > Exceptions > **Trusted work folders**. From a terminal
@@ -89,6 +98,11 @@ is not recognised as removable).
 - It is not signed with a paid code-signing certificate, so Windows SmartScreen, macOS
   Gatekeeper and school or work security tools may warn about it or block it.
 - It cannot update itself. New versions are on the Releases page.
+- It has no firewall, does not inspect network traffic and has no phishing protection in
+  browsers (that needs a network driver and a browser extension).
+- It has not been tested by an independent lab.
+- It keeps no backups and cannot roll back what ransomware changed.
+- It is not a VPN, password manager, parental-control app or PC cleaner.
 - Anything in a trusted work folder is only reported, even if it turns out to be harmful. That
   includes your project's own tools told to run other code (a framework's shell, a test runner
   told to load a module).

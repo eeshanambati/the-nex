@@ -221,3 +221,20 @@ place; what was missing is listed here.
 - **Website:** the report form sends kind, message, optional details, contact email and app
   version to the Supabase `reports` table. **CI** also runs an EMBER2024 sample check and
   publishes a GitHub Release with the installers for a `v*` tag (no in-app updater).
+
+## Sprint `sprint/core-antivirus` (2026-12-01)
+
+The status of each sprint feature (F1 to F18) is filled in at the end of the sprint from what was
+merged and tested; see UPGRADE_LOG.md for the times and evidence.
+
+### Still missing, and why (not built in the sprint)
+
+| Missing | Why |
+|---|---|
+| Blocking a program before it runs | Needs a kernel driver or deep operating-system hooks; it cannot be built or safely tested in an hour. The Nex sees a new program about half a second after it starts. |
+| Firewall, network traffic inspection, phishing protection in browsers | Needs a network driver and a browser extension. |
+| Rootkit and boot-time scanning | Needs code that runs before the operating system, or a kernel driver. |
+| A code-signing certificate for the installers | Has to be bought, with an identity check, by the owner. |
+| Independent lab testing | Can only come from an outside lab. |
+| VPN, password manager, parental controls, PC cleaner | Not security checks of files and programs; out of scope. |
+| Full backup and full ransomware rollback | The sprint's F18 is at most a small, opt-in safety net, not a backup. |

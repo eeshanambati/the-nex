@@ -40,6 +40,7 @@ const TOGGLE_FIELDS = {
   process_guard: "process_guard_enabled",
   canary: "canary_enabled",
   dry_run: "dry_run",
+  watch_scope: "watch_scope_enabled", // sprint F8: whole-computer watch
 };
 const RED_TYPES = new Set(["ZIP_BOMB", "RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT", "MALWARE_AI", "MALWARE_AI_PROCESS", "KNOWN_MALWARE"]);
 const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
@@ -59,6 +60,7 @@ const TYPE_LABELS = {
   QUARANTINE_DELETE: "Deleted",
   ALLOWLIST: "Always allowed",
   NEVER_SCAN: "Never scan",
+  WIDE_WATCH: "Found by whole-computer watch", // sprint F8: whole-computer watch
 };
 function typeLabel(type) {
   return TYPE_LABELS[type] || String(type || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -473,6 +475,8 @@ const ENGINE_NAMES = [
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
+  // sprint F8: whole-computer watch (an extra, report-only check: not one of the five counted on Home)
+  ["watch_scope", "Whole-computer watch", "Off at first. Also watches your Documents, Pictures, Videos, Music and your own programs folder while things change. It only tells you what it finds and never moves or deletes anything. Folders on your never-scan list are skipped, and busy trusted work folders are only sampled.", "whole-computer live watching (watch_scope), report only"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */

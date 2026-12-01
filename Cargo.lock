@@ -2385,7 +2385,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexward-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "getrandom 0.2.17",
@@ -2397,7 +2397,7 @@ dependencies = [
 
 [[package]]
 name = "nexward-gui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "nexward-core",
  "serde_json",
@@ -2407,7 +2407,7 @@ dependencies = [
 
 [[package]]
 name = "nexward-sim"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "nexward-core",
@@ -4418,7 +4418,7 @@ dependencies = [
 
 [[package]]
 name = "the-nex-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "ed25519-compact",
@@ -4439,7 +4439,7 @@ dependencies = [
 
 [[package]]
 name = "the-nex-daemon"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "embed-resource",
  "serde_json",
@@ -4448,7 +4448,7 @@ dependencies = [
 
 [[package]]
 name = "the-nex-gui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "block2",
  "chrono",

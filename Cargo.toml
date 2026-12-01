@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 # The highest the dependencies in Cargo.lock ask for.
 rust-version = "1.96"

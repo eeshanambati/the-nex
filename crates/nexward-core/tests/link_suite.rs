@@ -254,6 +254,10 @@ fn incoming_work_is_rate_limited() {
 
 #[test]
 fn every_datagram_has_the_same_length() {
+    // The privacy page and docs quote these: keep them in step.
+    assert_eq!(DATAGRAM_LEN, 149);
+    assert_eq!(link::INTERVAL_MS, 2000);
+    assert_eq!(link::PORT, 47474);
     let (secret, _) = paired();
     let long = "x".repeat(500);
     for (name, place) in [("", ""), ("Sam", "library"), (long.as_str(), long.as_str())] {

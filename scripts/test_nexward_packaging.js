@@ -76,7 +76,9 @@ for (const claim of [/guarantee/gi, /\b911\b/g, /help is on the way/gi, /militar
 // The 3D models: three.js drops "." from node names (Sensor_0.001 -> Sensor_0001), and the viewer
 // (ui/nexward/wearable3d.js) lights only single meshes named exactly Sensor_<digit>.
 const viewer = read("ui/nexward/wearable3d.js");
-assert.ok(viewer.includes("/^Sensor_(\\d)$/.exec(node.name)") && viewer.includes("node.isMesh"), "viewer still looks for Sensor_<digit> meshes");
+// The viewer may also accept the sanitized "Sensor_0001" form; either way it must look for Sensor_<digit> meshes.
+const sensorRegex = /\/\^Sensor_\??\(\\d\)[^/]*\$\/\.exec\(node\.name\)/;
+assert.ok(sensorRegex.test(viewer) && viewer.includes("node.isMesh"), "viewer still looks for Sensor_<digit> meshes");
 const sanitize = (name) => name.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
 function glbJson(rel) {
   const bytes = fs.readFileSync(path.join(root, rel));

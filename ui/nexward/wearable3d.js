@@ -143,7 +143,9 @@ export async function createWearableViewer(host, { modelBase = "models/", light 
     pivot.rotation.set(pose.x, pose.y, 0, "XYZ");
     const sensors = [];
     root.traverse((node) => {
-      const match = /^Sensor_(\d)$/.exec(node.name);
+      // three.js sanitises GLB names ("Sensor_0.001" becomes "Sensor_0001"); the original is in
+      // userData.name. Accept both, with or without Blender's .001 suffix.
+      const match = /^Sensor_?(\d)(?:\.?\d+)?$/.exec(node.name) || /^Sensor_?(\d)(?:\.?\d+)?$/.exec((node.userData && node.userData.name) || "");
       if (match && node.isMesh) {
         node.material = node.material.clone();
         node.material.emissive = TEAL.clone();

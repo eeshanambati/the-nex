@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- Camera analysis stays on this device: the page may only talk to itself and the app. -->
+  <!-- The page may only talk to itself and the app: camera analysis stays on this device. The
+       alert link to a paired computer is sent by the app (Rust), never by this page. -->
   <meta http-equiv="Content-Security-Policy" content="connect-src 'self' ipc: http://ipc.localhost blob: data:">
   <title>NexWard Console</title>
   <link rel="stylesheet" href="console.css">
@@ -37,7 +38,7 @@
         <span>Silent SOS for everyday wearables</span>
       </div>
     </div>
-    <div class="sim-badge" title="A simulation: radios, relays, the responder and GNSS are in-memory models, and nothing contacts an emergency service.">
+    <div class="sim-badge" title="The wearable, its radio, the mesh relays and the GNSS are simulated. The Contact tab is real: an encrypted alert to your paired computer on the same network. Nothing contacts emergency services.">
       <span class="dot"></span>Simulation
     </div>
   </header>
@@ -45,11 +46,12 @@
   <nav class="section-nav" aria-label="NexWard">
     <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
     <a href="#wearable" data-view="wearable" class="active">Wearable</a>
+    <a href="#contact" data-view="contact">Contact</a>
     <a href="#triggers" data-view="triggers">Triggers</a>
     <a href="#camera" data-view="camera">Camera</a>
     <a href="#mesh" data-view="mesh">Mesh</a>
     <a href="#checks" data-view="checks">Checks</a>
-    <span class="sim-chip" title="Radios, relays, the responder and GNSS are in-memory models. Nothing contacts an emergency service."><span class="dot"></span>Simulation</span>
+    <span class="sim-chip" title="The wearable, its radio, the mesh relays and the GNSS are simulated. The Contact tab is real: an encrypted alert to your paired computer on the same network. Nothing contacts emergency services."><span class="dot"></span>Simulation</span>
     <button class="theme-btn" id="theme-toggle" type="button" title="Switch between dark and light mode" aria-label="Switch between dark and light mode">
       <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
       <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -58,6 +60,10 @@
 
   <div class="banner" id="banner" hidden></div>
   <div class="toast" id="toast" role="status" hidden></div>
+  <div class="pending-bar" id="link-pending" role="status" hidden>
+    <span id="link-pending-text"></span>
+    <button class="btn small" id="link-cancel" type="button">Cancel</button>
+  </div>
 
   <main class="grid">
     <section class="card wide wear-card" id="card-form" data-view="wearable">
@@ -76,6 +82,82 @@
       </div>
     </section>
 
+    <section class="card wide" id="card-link" data-view="contact">
+      <div class="card-head">
+        <h2><span class="ico teal"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><path d="M16 6.5a3 3 0 0 1 0 5.5M18 14.2c1.6.8 2.6 2.4 2.9 4.8"/></svg></span>Trusted contact</h2>
+        <span class="live-chip" title="This part is not a simulation: it really sends over your network."><span class="dot"></span>Real</span>
+      </div>
+      <p class="link-promise">NexWard sends an encrypted alert to your paired computer on the same network. It does not call emergency services. Both computers must be on, awake and on the same network; some school or public Wi-Fi blocks this. Windows may ask you to allow NexWard through the firewall: choose Private networks.</p>
+      <div class="cam-state link-state" id="link-state" data-tone="">
+        <span class="dot" aria-hidden="true"></span>
+        <div>
+          <b id="link-state-title">Not paired yet</b>
+          <span id="link-state-text">Pair this computer with a trusted person's computer to begin.</span>
+        </div>
+      </div>
+      <div class="link-grid">
+        <div class="link-box">
+          <h3>1. Pair the two computers</h3>
+          <p class="muted">On one computer press <b>Pair a computer</b>. On the other, type the code it shows and press <b>Join with a code</b>.</p>
+          <div class="row wrap">
+            <button class="btn primary" id="link-pair-new" type="button">Pair a computer</button>
+          </div>
+          <div class="pair-code mono" id="link-code-show" hidden></div>
+          <div class="row wrap">
+            <input id="link-code" type="text" maxlength="48" placeholder="Code, e.g. 7K3M-…" autocomplete="off" spellcheck="false" aria-label="Pairing code from the other computer">
+            <button class="btn" id="link-join" type="button">Join with a code</button>
+          </div>
+          <p class="muted small-text" id="link-code-hint" aria-live="polite"></p>
+          <p class="hint" id="link-check"></p>
+          <p class="hint">Pair again after you restart NexWard: the shared secret is kept in memory only and never saved to disk.</p>
+        </div>
+        <div class="link-box">
+          <h3>2. Names and place</h3>
+          <label class="field">This computer's name
+            <input id="link-name" type="text" maxlength="32" placeholder="e.g. Sam's laptop" autocomplete="off">
+          </label>
+          <label class="field">Place note (optional)
+            <input id="link-place" type="text" maxlength="60" placeholder="e.g. library 2nd floor" autocomplete="off">
+          </label>
+          <p class="hint">NexWard has no GPS. Your contact sees "Place: unknown" unless you type a note here.</p>
+          <button class="btn" id="link-save" type="button">Save</button>
+        </div>
+        <div class="link-box">
+          <h3>3. Turn it on</h3>
+          <label class="switch"><input type="checkbox" id="link-receive"> Receive alerts on this computer</label>
+          <label class="switch"><input type="checkbox" id="link-send"> Send alerts from this computer</label>
+          <p class="hint">While sending is on, a small encrypted message goes out every 2 seconds so your contact can see you are reachable. An alert looks the same. Your triggers (tap rhythm, camera taps, emergency signs) then send a real alert, and you get 5 seconds to cancel it.</p>
+          <div class="row wrap">
+            <button class="btn sos" id="link-sos" type="button">Send SOS</button>
+            <button class="btn" id="link-test" type="button">Send a test alert</button>
+          </div>
+          <p class="muted small-text" id="link-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="link-alerts">
+        <div class="row space">
+          <h3>Alerts received</h3>
+          <button class="btn ghost small" id="link-clear" type="button">Clear list</button>
+        </div>
+        <ul class="checks" id="link-alerts"></ul>
+      </div>
+      <details class="more">
+        <summary>Advanced</summary>
+        <label class="field">Contact's address (optional)
+          <input id="link-contact" type="text" maxlength="60" placeholder="e.g. 192.168.1.20" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="switch"><input type="checkbox" id="link-broadcast" checked> Also send to the whole network (broadcast)</label>
+        <label class="switch"><input type="checkbox" id="link-notify" checked> Show a desktop notification when an alert arrives</label>
+        <p class="hint">If alerts do not arrive, type the other computer's IP address (it is in that computer's network settings) and press Save. NexWard uses UDP port 47474.</p>
+        <p class="hint mono" id="link-advanced"></p>
+        <button class="btn ghost small" id="link-forget" type="button">Forget pairing</button>
+      </details>
+      <details class="more">
+        <summary>How it works</summary>
+        <p class="hint">Both computers turn the pairing code into the same secret key. Every minute a new key is made from it, so old messages cannot be replayed and a computer that was asleep can read the next alert straight away. Every message is the same size and goes out on the same beat, alert or not, so the alert does not stand out. Someone on the network can still see that NexWard is sending. The encryption is home-made from SHA-256 (not an audited standard), and delivery is never guaranteed: NexWard tells you when it sent an alert, not whether it arrived. Nothing is written to disk on either computer.</p>
+      </details>
+    </section>
+
     <section class="card wide" id="card-triggers" data-view="triggers">
       <div class="card-head">
         <h2><span class="ico violet"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V6z"/><path d="M12 8.5v7M8.5 12h7"/></svg></span>My SOS triggers</h2>
@@ -90,7 +172,7 @@
       <ul class="trigger-grid" id="trigger-grid"></ul>
       <details class="more">
         <summary>How it works</summary>
-        <p class="hint">Everything here is kept on this device only, as timings and landmark numbers, never video. A rhythm works with your wearable; movements, expressions and hand signs work with the camera watch (Camera tab). Tests never send an SOS.</p>
+        <p class="hint">Everything here is kept on this device only, as timings and landmark numbers, never video. A rhythm works with your wearable; movements, expressions and hand signs work with the camera watch (Camera tab). Sign tests never send an SOS. When "Send alerts" is on (Contact tab), a recognised rhythm on the pad or camera, or a recognised emergency sign, sends a real alert to your contact, with 5 seconds to cancel.</p>
       </details>
     </section>
 
@@ -292,6 +374,7 @@
   </main>
 
   <script src="signs.js"></script>
+  <script src="link.js"></script>
   <script src="console.js"></script>
 </body>
 </html>

@@ -1,11 +1,14 @@
 "use strict";
 // NexWard console. Runs standalone (nexward-gui) or inside The Nex (iframe, parent IPC).
-// Every operation is a local simulation in nexward-core; the camera is analysed in-page as
-// per-frame brightness change only and nothing is recorded, stored or sent.
+// The wearable, mesh and checks are local simulations in nexward-core; the camera is analysed
+// in-page as per-frame brightness change only and nothing is recorded, stored or sent. The one
+// real network feature is the Contact tab: the app (Rust, not this page) sends an encrypted alert
+// to a paired computer on the same network, only while the person turns sending on.
 (() => {
   const $ = (id) => document.getElementById(id);
 
   // Nothing on this page may reach beyond this device and the app (the page CSP says the same).
+  // The alert link is sent by the app itself, not by this page, so this guard stays strict.
   // The vision runtime ships with a usage logger that would phone home; this counts and stops it.
   const netGuard = { blocked: 0, hosts: new Set() };
   (() => {
@@ -278,12 +281,12 @@
 
   // ---------------------------------------------------------------- verdicts
 
-  function renderVerdict(holder, verdict, extra = "") {
+  function renderVerdict(holder, verdict, extra = "", okTitle = "") {
     if (!verdict) { holder.innerHTML = ""; return; }
     const ok = verdict.accepted;
     const confidence = ok ? `<div class="meter" title="confidence"><span style="width:${(verdict.confidence * 100).toFixed(0)}%"></span></div>` : "";
     holder.innerHTML = `<div class="box ${ok ? "ok" : "no"}">
-      <div class="title">${ok ? "Recognised: a silent SOS would be queued" : "Not recognised: no SOS"}</div>
+      <div class="title">${ok ? esc(okTitle || "Recognised: a silent SOS would be queued (turn on Send alerts in the Contact tab to send a real one)") : "Not recognised: no SOS"}</div>
       <div class="detail">${esc(verdict.reason)}${extra ? ` · ${esc(extra)}` : ""}</div>
       ${confidence}
     </div>`;
@@ -367,14 +370,40 @@
     setTimeout(() => pad.classList.remove("hit"), 90);
     updateTapCount();
     drawTaps($("tap-timeline"), state.taps);
+    schedulePadCheck();
   }
 
-  async function testTaps() {
-    if (!state.taps.length) { toast("Tap the rhythm on the pad first."); return; }
+  // While "Send alerts" is on, the pad checks the rhythm by itself once the taps stop, so a real
+  // alert does not need a button press.
+  function schedulePadCheck() {
+    clearTimeout(link.padTimer);
+    if (!linkLive() || !state.profile) return;
+    const quietMs = state.profile.quiet_ms || 1300;
+    link.padTimer = setTimeout(() => {
+      const since = performance.now() - state.lastTap;
+      // Recording calibration samples (a rhythm name typed or samples added) is not an emergency.
+      const calibrating = state.samples.length > 0 || $("cal-name").value.trim() !== "";
+      if (!NexWardLink.padShouldAutoCheck({ sending: linkLive(), tapCount: state.taps.length, sinceLastTapMs: since, quietMs, calibrating })) return;
+      testTaps()
+        .then((queued) => {
+          // Start afresh after a real alert; otherwise keep the taps (for Add sample or Test).
+          if (queued) { state.taps = []; state.tapOrigin = null; updateTapCount(); }
+        })
+        .catch((error) => toast(errorText(error), true));
+    }, quietMs + 60);
+  }
+
+  // `demo`: the built-in "Show me the rhythm" performance, which never sends a real alert.
+  // Resolves true when a real alert was queued.
+  async function testTaps(demo = false) {
+    if (!state.taps.length) { toast("Tap the rhythm on the pad first."); return false; }
     const verdict = await api("classify", { taps_ms: state.taps, profile: state.profile });
-    renderVerdict($("tap-verdict"), verdict);
-    wearable.flash(verdict.accepted ? "ok" : "no");
+    const real = verdict.accepted && demo !== true ? await linkTrigger("tap rhythm on the pad") : null;
+    const title = real ? real.title : demo === true && linkLive() ? "Recognised: a demonstration never sends a real alert" : "";
+    renderVerdict($("tap-verdict"), verdict, real ? real.text : "", title);
+    wearable.flash(verdict.accepted ? (real && real.queued ? "sos" : "ok") : "no");
     drawTaps($("tap-timeline"), state.taps, verdict.accepted);
+    return Boolean(real && real.queued);
   }
 
   async function demoRhythm() {
@@ -394,7 +423,8 @@
       updateTapCount();
       drawTaps($("tap-timeline"), state.taps);
     }
-    if (connected()) await testTaps();
+    // A demonstration, not the person's own taps: it never sends a real alert.
+    if (connected()) await testTaps(true);
   }
 
   // ---------------------------------------------------------------- calibration
@@ -944,10 +974,13 @@
     } else if (!result.verdict.accepted && onsets.taps_ms.length > expected) {
       hint = "extra movement counted as taps: keep everything except your tapping fingers still";
     }
-    const extra = [source, `${onsets.taps_ms.length} of ${expected} taps seen at ${onsets.fps.toFixed(0)} fps`, onsets.warning, hint]
+    // Only taps seen by the real camera can send a real alert; the simulated hand and the
+    // self-test never do.
+    const real = result.verdict.accepted && source === "your camera" ? await linkTrigger("taps seen by the camera") : null;
+    const extra = [real ? real.text : "", source, `${onsets.taps_ms.length} of ${expected} taps seen at ${onsets.fps.toFixed(0)} fps`, onsets.warning, hint]
       .filter(Boolean)
       .join(" · ");
-    renderVerdict($("cam-verdict"), result.verdict, extra);
+    renderVerdict($("cam-verdict"), result.verdict, extra, real ? real.title : "");
     setStat("stat-taps", `${onsets.taps_ms.length} of ${expected}`, onsets.taps_ms.length === expected ? "good" : "warn");
     setStat("stat-fps", `${onsets.fps.toFixed(0)} fps`, onsets.fps >= 20 ? "good" : onsets.fps >= 12 ? "warn" : "bad");
     wearable.flash(result.verdict.accepted ? "ok" : "no");
@@ -1078,7 +1111,7 @@
         numFaces: 1,
         outputFaceBlendshapes: true,
       });
-      setVisionStatus(`On-device vision ready (${vision.delegate}); nothing is sent anywhere`, "ok");
+      setVisionStatus(`On-device vision ready (${vision.delegate}); the camera picture never leaves this device`, "ok");
     })();
     try {
       await vision.loading;
@@ -1244,7 +1277,7 @@
     overlay.getContext("2d").clearRect(0, 0, overlay.width, overlay.height);
     hud("");
     setTip("sign-tip", null);
-    if (vision.hand) setVisionStatus(`On-device vision ready (${vision.delegate}); nothing is sent anywhere`, "ok");
+    if (vision.hand) setVisionStatus(`On-device vision ready (${vision.delegate}); the camera picture never leaves this device`, "ok");
     setSignUi(false);
   }
 
@@ -1301,7 +1334,7 @@
       signs.fpsFrames = 0;
       signs.fpsSince = now;
       signs.lastTip = now;
-      setVisionStatus(`Watching on this device (${vision.delegate}, ${fps.toFixed(0)} fps); nothing is sent anywhere`, "ok");
+      setVisionStatus(`Watching on this device (${vision.delegate}, ${fps.toFixed(0)} fps); the camera picture never leaves this device`, "ok");
       setTip("sign-tip", signTip(video, frame, now, fps));
     }
     if (signs.teaching) {
@@ -1798,12 +1831,27 @@
   async function onSignTriggered(event) {
     const when = new Date().toLocaleTimeString();
     const item = document.createElement("li");
-    item.textContent = `${when} · ${event.name} recognised → sending silent SOS (simulation)…`;
+    item.textContent = `${when} · ${event.name} recognised…`;
     $("sign-log").prepend(item);
-    if (!$("sign-discreet").checked) {
-      hud(`${event.name}: silent SOS sent (simulation)`);
-      wearable.flash("sos");
+    const discreet = $("sign-discreet").checked;
+    let real = null;
+    try {
+      real = await linkTrigger(`sign: ${event.name}`);
+    } catch (error) {
+      item.textContent = `${when} · ${event.name} recognised, but the alert could not be queued: ${errorText(error)}`;
+      item.className = "fail";
+      return;
     }
+    if (real) {
+      item.textContent = `${when} · ${event.name} recognised → ${real.text}`;
+      item.className = real.queued ? "ok" : "fail";
+      if (!discreet) {
+        hud(`${event.name}: ${real.queued ? "alert queued, 5 s to cancel" : real.text}`);
+        wearable.flash(real.queued ? "sos" : "no");
+      }
+      return;
+    }
+    // Sending is off: run the simulation as before and report what it actually did.
     try {
       const outcome = await api("simulate_mesh", {
         form: state.form,
@@ -1814,13 +1862,240 @@
         seconds: 4,
         camera_sign: event.name,
       });
-      const silent = Object.values(outcome.phone).every((v) => v === 0);
-      item.textContent = `${when} · ${event.name} → silent SOS ${outcome.stats.delivered_sos ? `delivered in ${outcome.stats.max_hops} hops` : "NOT delivered"}, phone ${silent ? "silent" : "NOT silent"}, location wiped (simulation)`;
+      const delivered = outcome.stats.delivered_sos > 0;
+      const wipe = outcome.wipe
+        ? (outcome.wipe.verified_zero && outcome.retained_location_bytes === 0 ? "location buffers wiped" : "location buffers NOT fully wiped")
+        : "no location was held";
+      item.textContent = `${when} · ${event.name} → simulated SOS ${delivered ? `delivered in ${outcome.stats.max_hops} hops` : "NOT delivered"}, ${wipe} (simulation only: turn on Send alerts in the Contact tab to alert your contact for real)`;
       item.className = outcome.pass ? "ok" : "fail";
+      if (!discreet) {
+        hud(`${event.name}: simulated SOS ${delivered ? "delivered" : "not delivered"}`);
+        wearable.flash(delivered ? "sos" : "no");
+      }
     } catch (error) {
       item.textContent = `${when} · ${event.name} recognised, but the simulation could not run: ${errorText(error)}`;
       item.className = "fail";
     }
+  }
+
+  // ---------------------------------------------------------------- trusted contact (real link)
+
+  const link = { status: null, timer: 0, padTimer: 0, lastAlertId: undefined };
+
+  function linkLive() {
+    return Boolean(link.status && link.status.paired && link.status.sending);
+  }
+
+  function setLinkState(title, text, tone) {
+    $("link-state-title").textContent = title;
+    $("link-state-text").textContent = text;
+    $("link-state").dataset.tone = tone || "";
+  }
+
+  // Leaves a field alone while the person is typing in it.
+  function setIfIdle(input, value) {
+    if (document.activeElement !== input) input.value = value || "";
+  }
+
+  function linkSettingsFromPage() {
+    return {
+      name: $("link-name").value,
+      place: $("link-place").value,
+      contact: $("link-contact").value,
+      broadcast: $("link-broadcast").checked,
+      notify: $("link-notify").checked,
+    };
+  }
+
+  function renderLinkAlerts(alerts) {
+    const list = $("link-alerts");
+    if (!alerts.length) {
+      list.innerHTML = `<li class="empty">No alerts received yet.</li>`;
+      return;
+    }
+    list.innerHTML = alerts.map((a) => {
+      const time = new Date(a.received_unix_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return `<li class="${a.test ? "ok" : "fail"}"><span class="mark">${a.test ? "T" : "!"}</span><span><span class="name">${esc(NexWardLink.alertLine(a, time))}</span><span class="when">${esc(a.address ? `from ${a.address}` : "")}</span></span></li>`;
+    }).join("");
+  }
+
+  function renderLink(status) {
+    if (!status || typeof status !== "object") return;
+    link.status = status;
+    const paired = Boolean(status.paired);
+    const settings = status.settings || {};
+    setIfIdle($("link-name"), settings.name);
+    setIfIdle($("link-place"), settings.place);
+    setIfIdle($("link-contact"), settings.contact);
+    $("link-broadcast").checked = settings.broadcast !== false;
+    $("link-notify").checked = settings.notify !== false;
+    $("link-receive").checked = Boolean(status.receiving);
+    $("link-send").checked = Boolean(status.sending);
+    $("link-receive").disabled = !paired;
+    $("link-send").disabled = !paired;
+    $("link-sos").disabled = !status.sending;
+    $("link-test").disabled = !status.sending;
+    $("link-forget").disabled = !paired;
+    $("link-check").textContent = paired
+      ? `Paired. Both computers should show the check word ${status.check}. If they do not, pair again.`
+      : "";
+
+    if (!paired) {
+      setLinkState("Not paired yet", "Pair this computer with a trusted person's computer to begin.", "");
+    } else {
+      const problem = status.receive_error || status.send_error;
+      const parts = [
+        status.receiving ? "Receiving alerts" : "Not receiving",
+        status.sending ? "Sending alerts" : "Not sending",
+      ];
+      if (problem) parts.push(`Problem: ${problem}`);
+      const line = NexWardLink.contactLine(status);
+      const heard = (status.peers || []).length > 0 && line.startsWith("Connected");
+      setLinkState(line, parts.join(" · "), heard ? "ok" : problem ? "bad" : status.receiving || status.sending ? "busy" : "");
+    }
+
+    const out = status.outgoing;
+    const cooldown = status.cooldown_left_ms > 0 ? `A new real alert is possible in ${Math.ceil(status.cooldown_left_ms / 1000)} s.` : "";
+    $("link-out").textContent = [NexWardLink.outgoingLine(out), out && out.state === "waiting" ? "" : cooldown].filter(Boolean).join(" ");
+    const bar = $("link-pending");
+    if (out && out.state === "waiting") {
+      bar.hidden = false;
+      $("link-pending-text").textContent = `${out.test ? "Test alert" : "Alert"} in ${Math.ceil((out.cancel_left_ms || 0) / 1000)} s`;
+    } else {
+      bar.hidden = true;
+    }
+
+    const st = status.stats || {};
+    $("link-advanced").textContent = [
+      `Each message ${status.datagram_bytes} bytes, every ${(status.interval_ms || 2000) / 1000} s while sending`,
+      status.receive_address ? `listening on ${status.receive_address}` : "not listening",
+      `heard ${st.heartbeats || 0} heartbeats and ${st.alerts || 0} alerts`,
+      `refused ${st.foreign || 0} with another key, ${st.replays || 0} replays, ${st.malformed || 0} malformed, ${st.rate_limited || 0} over the rate limit`,
+      status.notify_error ? `notification problem: ${status.notify_error}` : "",
+    ].filter(Boolean).join(" · ");
+
+    if (Array.isArray(status.alerts)) {
+      renderLinkAlerts(status.alerts);
+      const newest = status.alerts[0];
+      if (link.lastAlertId !== undefined && newest && newest.id !== link.lastAlertId) {
+        toast(`NexWard ${newest.test ? "TEST " : ""}alert from ${newest.from}. Place: ${newest.place || "unknown"}`, !newest.test);
+      }
+      link.lastAlertId = newest ? newest.id : null;
+    }
+  }
+
+  async function pollLink() {
+    if (!connected()) return;
+    try {
+      renderLink(await api("link_poll"));
+    } catch (error) { /* keep the last state; the next poll tries again */ }
+  }
+
+  function startLinkPolling() {
+    clearInterval(link.timer);
+    link.timer = setInterval(() => { if (!document.hidden) pollLink(); }, 1000);
+    pollLink();
+  }
+
+  // A recognised trigger: queues one real alert when "Send alerts" is on. Returns null when it is
+  // off (the caller keeps the simulation), otherwise { queued, title, text } in plain words.
+  async function linkTrigger(source) {
+    if (!connected()) return null;
+    await pollLink();
+    const s = link.status || {};
+    const decision = NexWardLink.triggerDecision({
+      accepted: true,
+      paired: s.paired,
+      sending: s.sending,
+      outgoing: s.outgoing,
+      cooldownLeftMs: s.cooldown_left_ms || 0,
+    });
+    if (decision.why === "off") return null;
+    if (!decision.fire) {
+      const text = decision.why === "pending"
+        ? "an alert is already waiting, so no second one was queued"
+        : `a real alert was sent a moment ago; the next one is possible in ${Math.ceil((s.cooldown_left_ms || 0) / 1000)} s`;
+      return { queued: false, title: "Recognised: no new alert", text };
+    }
+    const r = await api("link_send_sos", { test: false, source });
+    if (r.status) renderLink(r.status);
+    if (!r.queued) return { queued: false, title: "Recognised: no new alert", text: r.message };
+    pollLink();
+    return { queued: true, title: "Recognised: real alert queued for your contact", text: "it leaves in 5 s unless you press Cancel" };
+  }
+
+  function wireLink() {
+    $("link-pair-new").addEventListener("click", (e) => guarded(e.currentTarget, "Making a code…", async () => {
+      const r = await api("link_pair_new", { name: $("link-name").value });
+      const show = $("link-code-show");
+      show.hidden = false;
+      show.textContent = r.code;
+      const hint = $("link-code-hint");
+      hint.className = "muted small-text";
+      hint.textContent = "Type this code on the other computer, then check that both show the same check word.";
+      renderLink(r.status);
+    }));
+    $("link-code").addEventListener("input", () => {
+      const input = $("link-code");
+      if (input.selectionStart === input.value.length) {
+        const grouped = NexWardLink.groupCode(input.value);
+        if (grouped !== input.value) input.value = grouped;
+      }
+      const hint = $("link-code-hint");
+      if (!input.value) { hint.textContent = ""; return; }
+      const c = NexWardLink.checkCode(input.value);
+      hint.textContent = c.message;
+      hint.className = `muted small-text ${c.ok ? "ok" : ""}`;
+    });
+    $("link-join").addEventListener("click", (e) => guarded(e.currentTarget, "Joining…", async () => {
+      const c = NexWardLink.checkCode($("link-code").value);
+      if (!c.ok) { toast(c.message, true); return; }
+      const r = await api("link_pair_join", { code: $("link-code").value, name: $("link-name").value });
+      $("link-code-show").hidden = true;
+      $("link-code").value = "";
+      $("link-code-hint").textContent = "";
+      toast(`Paired. Check word ${r.check}: the other computer should show the same.`);
+      renderLink(r.status);
+    }));
+    $("link-save").addEventListener("click", (e) => guarded(e.currentTarget, "Saving…", async () => {
+      renderLink(await api("link_settings", linkSettingsFromPage()));
+      toast("Saved.");
+    }));
+    const saveQuietly = () => api("link_settings", linkSettingsFromPage()).then(renderLink).catch((error) => toast(errorText(error), true));
+    for (const id of ["link-contact", "link-broadcast", "link-notify"]) $(id).addEventListener("change", saveQuietly);
+    $("link-receive").addEventListener("change", (e) => {
+      const on = e.currentTarget.checked;
+      api(on ? "link_start_receive" : "link_stop_receive")
+        .then(renderLink)
+        .catch((error) => { toast(errorText(error), true); pollLink(); });
+    });
+    $("link-send").addEventListener("change", (e) => {
+      const on = e.currentTarget.checked;
+      const work = on
+        ? api("link_settings", linkSettingsFromPage()).then(() => api("link_start_send"))
+        : api("link_stop_send");
+      work.then(renderLink).catch((error) => { toast(errorText(error), true); pollLink(); });
+    });
+    const sendAlert = (test) => async () => {
+      const r = await api("link_send_sos", { test, source: test ? "test button" : "Send SOS button" });
+      if (!r.queued) { toast(r.message, true); return; }
+      renderLink(r.status);
+    };
+    $("link-sos").addEventListener("click", (e) => guarded(e.currentTarget, "Queuing…", sendAlert(false)));
+    $("link-test").addEventListener("click", (e) => guarded(e.currentTarget, "Queuing…", sendAlert(true)));
+    $("link-cancel").addEventListener("click", () => {
+      api("link_cancel")
+        .then((r) => { toast(r.message, !r.cancelled); return pollLink(); })
+        .catch((error) => toast(errorText(error), true));
+    });
+    $("link-clear").addEventListener("click", () => api("link_clear_alerts").then(renderLink).catch((error) => toast(errorText(error), true)));
+    $("link-forget").addEventListener("click", (e) => {
+      if (!confirmed(e.currentTarget)) return;
+      api("link_forget")
+        .then((r) => { $("link-code-show").hidden = true; renderLink(r); toast("Pairing forgotten. Sending and receiving are off."); })
+        .catch((error) => toast(errorText(error), true));
+    });
+    renderLinkAlerts([]);
   }
 
   // ---------------------------------------------------------------- benchmark
@@ -2186,7 +2461,7 @@
 
   // One part at a time. The others stay rendered, off screen and inert, so a camera watch that
   // is running keeps getting frames while you look at another part.
-  const VIEWS = ["wearable", "triggers", "camera", "mesh", "checks"];
+  const VIEWS = ["wearable", "contact", "triggers", "camera", "mesh", "checks"];
   const VIEW_KEY = "nexward.view";
 
   function showView(view, toTop) {
@@ -2232,8 +2507,21 @@
     showView(first, false);
   }
 
+  // The same values nexward-core's "defaults" op returns; used when the app is not there or fails.
+  function builtinDefaults() {
+    return {
+      forms: [
+        { form: "ring", label: "Ring", tap_surface: "thumb against palm or finger", sensor: "3-axis accelerometer", battery_mah: 22, radio_range_m: 10 },
+        { form: "bracelet", label: "Bracelet", tap_surface: "fingers against the band", sensor: "3-axis accelerometer", battery_mah: 120, radio_range_m: 30 },
+        { form: "clothing_tag", label: "Clothing Tag", tap_surface: "through fabric", sensor: "piezo tap sensor", battery_mah: 40, radio_range_m: 15 },
+      ],
+      profiles: FORM_ORDER.map(() => ({ name: "Triple tap, twice", ratios: [0.5, 0.5], tolerance: 0.16, min_total_ms: 160, max_total_ms: 900, min_gap_ms: 60, repeats: 2, max_pause_ms: 3000, quiet_ms: 1300 })),
+    };
+  }
+
   async function init() {
     wire();
+    wireLink();
     wireTriggers();
     updateTeachHint();
     wireViews();
@@ -2248,18 +2536,20 @@
     if (!connected()) {
       const banner = $("banner");
       banner.hidden = false;
-      banner.textContent = "Preview: the tap pad and camera work here; recognition and simulations need the desktop app.";
-      for (const id of ["tap-test", "cal-build", "bench-run", "zero-run", "audit-run", "mesh-run", "cam-record", "cam-selftest"]) $(id).title = "Needs the desktop app";
-      state.defaults = {
-        forms: [
-          { form: "ring", label: "Ring", tap_surface: "thumb against palm or finger", sensor: "3-axis accelerometer", battery_mah: 22, radio_range_m: 10 },
-          { form: "bracelet", label: "Bracelet", tap_surface: "fingers against the band", sensor: "3-axis accelerometer", battery_mah: 120, radio_range_m: 30 },
-          { form: "clothing_tag", label: "Clothing Tag", tap_surface: "through fabric", sensor: "piezo tap sensor", battery_mah: 40, radio_range_m: 15 },
-        ],
-        profiles: FORM_ORDER.map(() => ({ name: "Triple tap, twice", ratios: [0.5, 0.5], tolerance: 0.16, min_total_ms: 160, max_total_ms: 900, min_gap_ms: 60, repeats: 2, max_pause_ms: 3000, quiet_ms: 1300 })),
-      };
+      banner.textContent = "Preview: the tap pad and camera work here; recognition, simulations and the Contact tab need the desktop app.";
+      for (const id of ["tap-test", "cal-build", "bench-run", "zero-run", "audit-run", "mesh-run", "cam-record", "cam-selftest", "link-pair-new", "link-join", "link-save"]) $(id).title = "Needs the desktop app";
+      setLinkState("Needs the desktop app", "Open NexWard from The Nex or the NexWard desktop app to pair and send alerts.", "");
+      for (const id of ["link-receive", "link-send", "link-sos", "link-test", "link-forget"]) $(id).disabled = true;
+      state.defaults = builtinDefaults();
     } else {
-      state.defaults = await api("defaults");
+      try {
+        state.defaults = await api("defaults");
+      } catch (error) {
+        // Keep the page usable with the built-in rhythm and form data.
+        state.defaults = builtinDefaults();
+        toast(`Could not load the settings from the app, using built-in ones: ${errorText(error)}`, true);
+      }
+      startLinkPolling();
     }
     if (!FORM_ORDER.includes(state.form)) state.form = "ring";
     state.profile = currentProfile();

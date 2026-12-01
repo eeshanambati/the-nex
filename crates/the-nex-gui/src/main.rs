@@ -1253,7 +1253,8 @@ async fn open_report_page(kind: String) -> Result<(), String> {
 }
 
 /// The embedded NexWard console (ui/nexward) calls this through the parent window.
-/// Every operation is a local, in-memory simulation in nexward-core.
+/// The wearable and mesh operations are in-memory simulations in nexward-core; the `link_*`
+/// operations run the real encrypted alert link to a paired computer on the local network.
 #[tauri::command]
 async fn nexward(op: String, request: serde_json::Value) -> Result<serde_json::Value, String> {
     nexward_core::console::handle(&op, &request)

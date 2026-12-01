@@ -47,6 +47,7 @@ const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
 const TYPE_LABELS = {
   KNOWN_MALWARE: "Known malware",
   ZIP_BOMB: "Trick zip file",
+  DOCUMENT_SUSPECT: "Risky document", // sprint F12: Script and document check
   MALWARE_AI: "Risky program",
   MALWARE_AI_PROCESS: "Risky running program",
   LOTL_SCRIPT: "Dangerous command",
@@ -114,6 +115,7 @@ const state = {
 const SEARCH_PAGES = new Set(["activity", "quarantine"]);
 const TYPE_NOTES = {
   ZIP_BOMB: "An archive built to expand far beyond its size and exhaust the disk or memory. It was caught before anything was extracted.",
+  DOCUMENT_SUSPECT: "A document (Word, Excel, PowerPoint or PDF) or a file inside a zip looked risky: for example a macro that runs by itself, a template loaded from the internet, or a PDF that starts a script or a program when opened. This check only reports; nothing was moved or deleted.", // sprint F12: Script and document check
   LOTL_SCRIPT: "A built-in tool (PowerShell, cmd, mshta, osascript…) was started the way malware uses it, for example with a hidden window, an encoded command or a download.",
   KNOWN_MALWARE: "A file or program whose fingerprint (SHA-256) is on the known-malware list. This is a certain match, not a guess.",
   MALWARE_AI: "The on-device AI model scored this new program as malicious. The detail line lists what it noticed.",

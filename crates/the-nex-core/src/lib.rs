@@ -4,6 +4,7 @@ pub mod bin_ai;
 pub mod canary;
 pub mod check_file;
 pub mod config;
+pub mod doc_check; // sprint F12: Script and document check (documents part)
 pub mod engine;
 pub mod host;
 pub mod known_bad;

@@ -345,6 +345,7 @@ pub fn scan_path(cfg: &AppConfig, scanner: &BinaryAiScanner, path: &Path, teleme
         return;
     }
     let kind = classify_file(path);
+    crate::doc_check::check_and_report(cfg, path, true); // sprint F12: Script and document check
     let hash = cfg.known_bad_active();
     // Programs and archives are parsed, so they must be complete. Every other file is only
     // hashed: a half-written one simply does not match, and the write that completes it
@@ -545,6 +546,7 @@ pub fn scan_tree(
                 break 'walk;
             }
             let file_kind = classify_file(&path);
+            crate::doc_check::check_and_report(cfg, &path, false); // sprint F12: Script and document check
             let hash = hash_active
                 && (limits.hash_every_file
                     || known_bad::is_listed_type(&path, file_kind != FileKind::Other));

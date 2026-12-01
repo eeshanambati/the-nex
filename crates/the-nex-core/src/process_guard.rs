@@ -303,24 +303,28 @@ pub(crate) fn is_work_process(cfg: &AppConfig, sys: &mut System, pid: Pid) -> bo
     };
     let mut next = Some(pid);
     let mut child_started = u64::MAX;
+    let mut why = Vec::new();
     for _ in 0..=levels {
         let Some(pid) = next else {
-            return false;
+            break;
         };
         sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), false, work_refresh());
         let Some(process) = sys.process(pid) else {
-            return false;
+            break;
         };
         // A number taken again by a later program is not the one that started the child.
         if process.start_time() > child_started {
-            return false;
+            break;
         }
-        if runs_from_work(cfg, process) {
-            return true;
+        match why_not_work(cfg, process) {
+            None => return true,
+            Some(reason) => why.push(format!("pid {}: {reason}", pid.as_u32())),
         }
         child_started = process.start_time();
         next = process.parent();
     }
+    // Why a program was not taken for the owner's work, for anyone wondering why it was stopped.
+    logger::info(format!("not from a trusted work folder: {}", why.join("; ")));
     false
 }
 
@@ -342,19 +346,24 @@ const NOT_OWN_CODE: &[&str] = &[
     "vendor",
 ];
 
-fn runs_from_work(cfg: &AppConfig, process: &Process) -> bool {
+/// None when the process runs from a trusted work folder; otherwise why not.
+fn why_not_work(cfg: &AppConfig, process: &Process) -> Option<String> {
     let Some(program) = platform::program_file(process) else {
-        return false;
+        return Some("its program file is not known".to_string());
     };
     if owns_program(cfg, &program) {
-        return true;
+        return None;
     }
     // An interpreter the system vouches for (by its place or signature, never by its name),
     // running a script of the owner's given by its full path, with the strict rules a startup
     // entry is read with: known harmless options only before the script.
     let stem = crate::startup::program_stem(&program.to_string_lossy());
-    if !crate::startup::is_interpreter(&stem) || !platform::is_trusted_binary(&program) {
-        return false;
+    let shown = program.display();
+    if !crate::startup::is_interpreter(&stem) {
+        return Some(format!("{shown} is not kept in a work folder"));
+    }
+    if !platform::is_trusted_binary(&program) {
+        return Some(format!("{shown} is not signed or in a system folder"));
     }
     let args: Vec<String> = process
         .cmd()
@@ -363,18 +372,19 @@ fn runs_from_work(cfg: &AppConfig, process: &Process) -> bool {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let Some(script) = crate::startup::script_of(&stem, &args) else {
-        return false;
+        return Some(format!("{shown} was not given a script by the usual rules"));
     };
     // On Windows a path must name its drive: `\x\main.py` is read on the interpreter's own drive.
     if !crate::startup::full_path(script, cfg!(windows)) {
-        return false;
+        return Some(format!("{script} is not a full path"));
     }
     let interpreter = crate::startup::base_name(&stem);
-    let script = Path::new(script);
-    own_code(script)
-        && script.is_file()
-        && cfg.in_work_folder(script)
-        && !environment_loads_code(cfg, process, interpreter)
+    let path = Path::new(script);
+    if !own_code(path) || !path.is_file() || !cfg.in_work_folder(path) {
+        return Some(format!("{script} is not a file of the owner's own in a work folder"));
+    }
+    environment_loads_code(cfg, process, interpreter)
+        .map(|setting| format!("{setting} makes {shown} load other code first"))
 }
 
 /// A program of the owner's own kept in a work folder: not an interpreter (a venv's python runs
@@ -407,16 +417,17 @@ pub(crate) fn is_own_program_in_work(cfg: &AppConfig, sys: &mut System, pid: Pid
     owns_program(cfg, &program)
 }
 
-/// True when a setting in the process's environment makes `interpreter` load other code first.
-fn environment_loads_code(cfg: &AppConfig, process: &Process, interpreter: &str) -> bool {
+/// The setting in the process's environment, if any, that makes `interpreter` load other code
+/// first.
+fn environment_loads_code(cfg: &AppConfig, process: &Process, interpreter: &str) -> Option<String> {
     for entry in process.environ() {
         let entry = entry.to_string_lossy();
         let (name, value) = entry.split_once('=').unwrap_or((entry.as_ref(), ""));
         if loads_code_before(interpreter, name) && !harmless_value(cfg, name, value) {
-            return true;
+            return Some(name.to_string());
         }
     }
-    false
+    None
 }
 
 /// A code-loading setting that loads nothing from outside the work folders: search paths that

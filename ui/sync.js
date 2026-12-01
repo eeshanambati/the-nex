@@ -5,11 +5,23 @@
 // verify_canaries (rewrites the decoy files). Neither can switch protection off.
 (function () {
   const KEY = "thenex.device."; // + user id: a different account never reuses this device record
-  const HEARTBEAT_MS = 60000;
-  const POLL_MS = 15000;
-  const BACKOFF_MS = 60000;
+  // sprint F2: calmer sync. Before: a status upload every 60 s and a command check every 15 s, all
+  // the time. Now: the status is looked at locally every minute and uploaded only when it changed
+  // (at most every 2 minutes) or as a 15-minute "still here"; command checks start at 30 s and slow
+  // down to 5 minutes while nothing arrives, and run at the slow pace while the window is hidden or
+  // nobody has used it for 5 minutes. Measured in scripts/test_sync_calm.js (docs/features/F2.md).
+  const HB_CHECK_MS = 60000; // local look at the status: no network unless an upload is due
+  const HB_MIN_GAP_MS = 2 * 60 * 1000;
+  const HB_KEEPALIVE_MS = 15 * 60 * 1000;
+  const POLL_MIN_MS = 30000;
+  const POLL_MAX_MS = 5 * 60 * 1000; // a command still arrives well inside its 10-minute life
+  const FAIL_MAX_MS = 10 * 60 * 1000;
+  const IDLE_MS = 5 * 60 * 1000;
+  const POLL_MS = POLL_MIN_MS; // Computers page list: first refresh pace (it slows down too, see below)
   const COMMAND_TTL_MS = 10 * 60 * 1000;
-  const ONLINE_MS = 3 * 60 * 1000;
+  const ONLINE_MS = HB_KEEPALIVE_MS + 5 * 60 * 1000; // checked in within the keep-alive window
+  // sprint F2: a computer switched off a few minutes ago still counts here, so the label says what it means.
+  const ONLINE_LABEL = "Seen in the last " + Math.round(ONLINE_MS / 60000) + " min";
   const ALLOWED = { quick_scan: "run_quick_scan", verify_canaries: "verify_canaries" };
 
   let callApi = null;
@@ -20,6 +32,10 @@
   let skew = 0; // server clock minus local clock (ms), from the Date response header
   let syncError = ""; // last server-side rejection of our heartbeat (device cap, rate limit)
   let gen = 0; // bumped by start/stop so stale async loops end quietly
+  let hidden = false; // window hidden (set by the DOM wiring, or by tests)
+  let lastActive = Date.now(); // last keyboard/mouse use of the window
+  let lastSentSig = "";
+  let lastSentAt = 0;
   const lastClick = new Map();
 
   const cfg = () => window.NEX_SUPABASE || {};
@@ -114,12 +130,39 @@
     return { ok: false, status: 401 };
   }
 
-  async function heartbeat() {
+  // Status without the timestamp: an unchanged status is not uploaded again until the keep-alive.
+  function statusSig(payload) {
+    const copy = Object.assign({}, payload);
+    delete copy.last_seen;
+    return JSON.stringify(copy);
+  }
+  function uploadDue(sig, t) {
+    if (!lastSentAt) return true;
+    if (t - lastSentAt >= HB_KEEPALIVE_MS) return true;
+    return sig !== lastSentSig && t - lastSentAt >= HB_MIN_GAP_MS;
+  }
+  // Next command check. outcome: "found" | "empty" | "failed"; quiet: window hidden or idle.
+  function nextPollDelay(prev, outcome, quiet) {
+    prev = Number.isFinite(prev) && prev > 0 ? prev : POLL_MIN_MS;
+    if (outcome === "failed") return Math.min(FAIL_MAX_MS, Math.max(POLL_MIN_MS * 2, prev * 2));
+    if (quiet) return POLL_MAX_MS;
+    if (outcome === "found") return POLL_MIN_MS;
+    return Math.min(POLL_MAX_MS, Math.max(POLL_MIN_MS, prev * 2));
+  }
+  const isQuiet = () => hidden || Date.now() - lastActive >= IDLE_MS;
+
+  // force (default): upload now (sign-in, rename). The minute timer passes false: upload only when due.
+  async function heartbeat(force) {
     let dash;
     try { dash = await callApi("get_dashboard_state"); } catch { return { ok: false }; }
     if (!device.name) { device.name = PLATFORM_LABEL[normPlatform(dash && dash.platform)] + " device"; saveDevice(); }
-    const r = await rest("POST", "devices", heartbeatPayload(dash, device), "resolution=merge-duplicates,return=minimal");
+    const payload = heartbeatPayload(dash, device);
+    const sig = statusSig(payload);
+    const t = Date.now();
+    if (force === false && !uploadDue(sig, t)) return { ok: true, skipped: true };
+    const r = await rest("POST", "devices", payload, "resolution=merge-duplicates,return=minimal");
     syncError = r.ok || r.offline || !r.status ? "" : errText(r);
+    if (r.ok) { lastSentSig = sig; lastSentAt = t; }
     return r;
   }
 
@@ -135,13 +178,16 @@
     return { intact: list.filter((c) => c.state === "Intact").length, total: list.length };
   }
 
+  let lastFound = 0; // commands seen by the last pass
   // One pass over this device's pending commands. -> true when the server answered.
   async function pollOnce() {
     if (running) return true;
     running = true;
+    lastFound = 0;
     try {
       const r = await rest("GET", "device_commands?select=*&device_id=eq." + encodeURIComponent(device.id) + "&status=eq.pending&order=created_at.asc");
       if (!r.ok || !Array.isArray(r.data)) return false;
+      lastFound = r.data.length;
       for (const cmd of r.data) {
         const age = serverNow() - Date.parse(cmd.created_at);
         const done = (status, result) => patch(cmd.id, "&status=eq." + (status === "expired" || !ALLOWED[cmd.command] ? "pending" : "running"), { status, result, completed_at: new Date().toISOString() });
@@ -159,32 +205,55 @@
   const expireStuck = () => rest("PATCH", "device_commands?device_id=eq." + encodeURIComponent(device.id) + "&status=eq.running&created_at=lt." + encodeURIComponent(new Date(serverNow() - COMMAND_TTL_MS).toISOString()),
     { status: "expired", result: null, completed_at: new Date(serverNow()).toISOString() }, "return=minimal");
 
-  function loop(g, ms) {
+  let delay = POLL_MIN_MS;
+  let chain = 0; // sprint F2: one command-check chain at a time; wake() starts a new one and the old one ends
+  function loop(g, ms, t = chain) {
     pollTimer = setTimeout(async () => {
-      if (g !== gen) return;
+      if (g !== gen || t !== chain) return;
       let ok = false;
       try { ok = await pollOnce(); } catch { /* keep going */ }
-      if (g === gen) loop(g, ok ? POLL_MS : BACKOFF_MS);
+      if (g !== gen || t !== chain) return; // replaced while this check waited for the network
+      delay = nextPollDelay(delay, !ok ? "failed" : lastFound ? "found" : "empty", isQuiet());
+      loop(g, delay, t);
     }, ms);
   }
 
+  // sprint F2: sign-in is optional. Without a session nothing starts and nothing is sent; the
+  // dashboard's call function is kept so sync starts the moment the user signs in.
   function start(api) {
     stop();
-    callApi = api;
+    if (api) callApi = api;
     const u = window.NexAuth && window.NexAuth.getSession();
+    if (!callApi || !u) return false;
     uid = String((u && u.user && u.user.id) || "");
     try { localStorage.removeItem("thenex.device"); } catch { /* pre-account record, unused now */ }
     device = loadDevice() || { id: crypto.randomUUID(), name: "" };
     const g = gen;
     saveDevice();
-    heartbeat().then(() => expireStuck()).then(() => { if (g === gen) loop(g, 0); }).catch(() => { if (g === gen) loop(g, BACKOFF_MS); });
-    hbTimer = setInterval(() => { heartbeat().catch(() => {}); }, HEARTBEAT_MS);
+    delay = POLL_MIN_MS;
+    lastSentSig = ""; lastSentAt = 0;
+    heartbeat().then(() => expireStuck()).then(() => { if (g === gen) loop(g, 0); }).catch(() => { if (g === gen) loop(g, POLL_MIN_MS * 2); });
+    hbTimer = setInterval(() => { heartbeat(false).catch(() => {}); }, HB_CHECK_MS);
+    return true;
   }
   function stop() {
     gen++;
     clearInterval(hbTimer); clearTimeout(pollTimer);
     hbTimer = pollTimer = null;
   }
+  if (window.NexAuth && window.NexAuth.onSignedIn) window.NexAuth.onSignedIn(() => { if (!hbTimer) start(); }); // already running at launch: no second start
+  // A user back at a window that was hidden or idle: check for commands soon instead of in 5 minutes.
+  function wake() {
+    const wasQuiet = isQuiet();
+    lastActive = Date.now();
+    if (wasQuiet && !hidden && pollTimer && device) {
+      clearTimeout(pollTimer);
+      delay = POLL_MIN_MS;
+      chain++; // a check already waiting for the network stops instead of starting a second chain
+      loop(gen, POLL_MIN_MS);
+    }
+  }
+  function setHidden(h) { hidden = !!h; if (!hidden) wake(); }
 
   // At most one click per second per key.
   function allow(key) {
@@ -238,6 +307,7 @@
 
   window.NexSync = {
     start, stop, sanitizeName, heartbeatPayload, pollOnce, heartbeat, rename, allow, listDevices, sendCommand, removeDevice, isOnline,
+    nextPollDelay, noteActivity: wake, setHidden, isRunning: () => !!hbTimer, // sprint F2: calmer sync
     thisDeviceId: () => (device ? device.id : null),
     thisDeviceName: () => (device ? device.name : ""),
   };
@@ -328,7 +398,7 @@
     const title = el("div", "dev-title");
     title.append(el("h3", null, sanitizeName(d.name) || "Unnamed device"));
     if (mine) title.append(el("span", "pill green", "This device"));
-    head.append(title, el("span", "pill status " + (online ? "green" : ""), online ? "Online" : "Last seen " + ago(d.last_seen)));
+    head.append(title, el("span", "pill status " + (online ? "green" : ""), online ? ONLINE_LABEL : "Last seen " + ago(d.last_seen))); // sprint F2: not "Online"
 
     const facts = el("div", "dev-facts");
     facts.append(
@@ -400,11 +470,30 @@
 
   async function refreshList(force, focusKey) {
     const page = document.getElementById("page-devices");
-    if (!device || !page || !page.classList.contains("active") || document.hidden) return;
-    if (!force && ui.editing) return; // don't poll under an open rename field
+    const signedIn = !!(window.NexAuth && window.NexAuth.getSession());
+    const box = document.getElementById("devices-list");
+    if (box && box.parentElement) box.parentElement.hidden = !signedIn; // sprint F2: the account box explains sign-in
+    if (!signedIn || !device || !page || !page.classList.contains("active") || document.hidden) return false;
+    if (!force && (ui.editing || isQuiet())) return false; // don't poll under an open rename field, or for nobody
+    const before = JSON.stringify(last);
     last = await listDevices();
     render(focusKey);
+    return JSON.stringify(last) !== before;
   }
-  setInterval(() => refreshList(), POLL_MS);
-  document.addEventListener("nex-devices", () => refreshList()); // app.js shows the page
+  // sprint F2: the list refreshes every 30 s at first and slows to 5 minutes while nothing changes.
+  let listDelay = POLL_MS;
+  function listLoop() {
+    setTimeout(async () => {
+      let changed = false;
+      try { changed = await refreshList(); } catch { /* keep going */ }
+      listDelay = changed ? POLL_MS : Math.min(POLL_MAX_MS, listDelay * 2);
+      listLoop();
+    }, listDelay);
+  }
+  listLoop();
+  document.addEventListener("nex-devices", () => { listDelay = POLL_MS; refreshList(true); }); // app.js shows the page
+  // Signed in from the Computers page: show the list soon (the loop slowed down while signed out).
+  if (window.NexAuth && window.NexAuth.onSignedIn) window.NexAuth.onSignedIn(() => { listDelay = POLL_MS; setTimeout(() => refreshList(true), 2000); });
+  document.addEventListener("visibilitychange", () => setHidden(document.hidden));
+  for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, () => { if (Date.now() - lastActive > 10000) wake(); }, { passive: true });
 })();

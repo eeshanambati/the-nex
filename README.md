@@ -16,7 +16,8 @@ antivirus: keep that switched on.
 - A first install starts in **Look-only mode (dry run)**: The Nex tells you what it finds but
   never stops, moves or deletes anything. A reinstall keeps your earlier settings. When you are
   happy with what it reports, switch Look-only mode off in Settings > Protection.
-- The app opens only after you sign in with an online account (see "What The Nex cannot do").
+- No account is needed: the app opens straight to its dashboard. Signing in is optional and only adds
+  the Computers page (see "What The Nex cannot do").
 
 ## The five checks
 
@@ -29,6 +30,15 @@ antivirus: keep that switched on.
 | Ransomware tripwire | Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported). |
 
 Each can be switched off on its own in Settings > Protection.
+
+## The assistant (Nex)
+
+A chat panel in the app. Questions about your protection (am I protected, the latest threats,
+quarantine, what a warning means) are answered from the app's own data, never guessed by an AI.
+Everything else can go to a local AI (Ollama) that runs on your own computer, so what you type
+never leaves it. The local AI is optional: the app asks before downloading or installing anything,
+and installs it only if it is signed by Ollama itself. The assistant cannot change settings, scans
+or files; anything it offers to open (a page of the app, a program) happens only when you click.
 
 ## If you write code
 
@@ -71,8 +81,9 @@ is not recognised as removable).
 - It has not been tested against live malware on a real computer. The automatic tests use
   harmless stand-ins. The AI was measured on the public EMBER2024 research data (results in
   [docs/TECHNICAL.md](docs/TECHNICAL.md)); no detection rate on real computers has been measured.
-- No list of known threats comes with this version, and you cannot add one: the Known threats
-  check finds nothing until a version is built with a list.
+- No list of known threats comes with this version, so the Known threats check says "Not active
+  yet: no threat list installed" and finds nothing. An administrator can import a signed list
+  (`--import-list`), but this version has no list-signing key built in yet, so every list is refused.
 - It cannot block a program before it runs: it sees a new program about half a second after it
   starts. Programs that were already running when The Nex started are only reported.
 - It cannot clean up malware that is already running deep in the system: there is no kernel
@@ -82,13 +93,21 @@ is not recognised as removable).
   Access, see INSTALL.md). Every program that starts is scored by the AI wherever its file is,
   and at 90% or more it is stopped and its file goes to quarantine. A Full Scan looks everywhere
   else, and only reports.
-- The app opens only after you sign in with an online account (Supabase). While you are signed
-  in it sends a short device summary every 60 seconds and checks for commands every 15 seconds,
-  so the service sees your IP address and when you use it. Device records stay after you
-  uninstall until you remove them. Protection itself runs on your computer, signed in or not.
+- Signing in (Supabase) is optional. Signed out, the app sends nothing to that service. While you
+  are signed in it sends a short device summary when it changes (at most every 2 minutes, otherwise
+  every 15 minutes) and checks for commands every 30 seconds to 5 minutes, so the service sees your
+  IP address and when you use it. A command from another computer can take up to 5 minutes to
+  start. Device records stay after you uninstall until you remove them; asking to delete your
+  account needs a server function that is written but not deployed yet. Protection itself runs on
+  your computer, signed in or not.
 - It is not signed with a paid code-signing certificate, so Windows SmartScreen, macOS
   Gatekeeper and school or work security tools may warn about it or block it.
 - It cannot update itself. New versions are on the Releases page.
+- It has no firewall, does not inspect network traffic and has no phishing protection in
+  browsers (that needs a network driver and a browser extension).
+- It has not been tested by an independent lab.
+- It keeps no backups and cannot roll back what ransomware changed.
+- It is not a VPN, password manager, parental-control app or PC cleaner.
 - Anything in a trusted work folder is only reported, even if it turns out to be harmful. That
   includes your project's own tools told to run other code (a framework's shell, a test runner
   told to load a module).

@@ -22,6 +22,8 @@ chrono.workspace = true
 notify-rust.workspace = true
 sha2.workspace = true
 memmap2.workspace = true
+# sprint F7: signed known-threats list
+ed25519-compact.workspace = true
 
 # Hardware SHA-256 on Apple Silicon. Without it sha2 hashes in software there (about
 # 340 MB/s on an M2), which nearly doubled quick-scan time once every file is hashed for the

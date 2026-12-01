@@ -4,11 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#EEF3EC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0D110E" media="(prefers-color-scheme: dark)">
+  <meta property="og:title" content="The Nex: security that treats people as people">
+  <meta property="og:description" content="Protection from harmful files for Windows and Mac. Everything is checked on your own computer, and every warning tells you why.">
   <title>The Nex</title>
-  <meta name="description" content="Protection from harmful files for Windows and Mac. Everything is checked on your own computer, and nothing is uploaded.">
+  <meta name="description" content="Protection from harmful files for Windows and Mac. Everything is checked on your own computer, and your files are never uploaded.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
+  <script src="hero.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -34,56 +39,108 @@
       </div>
     </div>
 
-    <section class="hero wrap" aria-labelledby="title">
-      <div>
-        <h1 id="title">Protection that runs on your computer</h1>
-        <p class="lead">The Nex looks for harmful files and programs and stops them. All the checking happens on your computer. Your files are never uploaded.</p>
-        <p><a class="btn" href="#download">Get The Nex</a></p>
+    <section class="hero" aria-labelledby="title">
+      <div class="gyro-stage" aria-hidden="true">
+        <div class="gyro-tilt">
+          <div class="gyro">
+            <span class="ring shell"></span>
+            <span class="ring orbit a"></span>
+            <span class="ring orbit b"></span>
+            <span class="ring equator"></span>
+            <span class="core"></span>
+          </div>
+        </div>
       </div>
-      <dl class="facts">
-        <div><dt>Runs on</dt><dd>Windows and macOS</dd></div>
-        <div><dt>Checks</dt><dd>On your computer</dd></div>
-        <div><dt>Account</dt><dd>Optional, not needed for protection</dd></div>
-        <div><dt>Status</dt><dd>Hackathon project, not tested by a lab</dd></div>
-      </dl>
+      <div class="wrap hero-grid">
+        <div class="glass hero-card">
+          <h1 id="title">Security that treats people as people</h1>
+          <p class="lead">The Nex looks for harmful files and programs on Windows and Mac. All the checking happens on your computer, your files are never uploaded, and every warning tells you why.</p>
+          <p class="actions"><a class="btn btn-mint" href="#download">Get The Nex</a> <a class="text-link" href="#compare">See how it warns you</a></p>
+        </div>
+        <dl class="glass facts">
+          <div><dt>Runs on</dt><dd>Windows and macOS</dd></div>
+          <div><dt>Checks</dt><dd>On your computer</dd></div>
+          <div><dt>Account</dt><dd>Not needed for protection</dd></div>
+          <div><dt>Status</dt><dd>Hackathon project, not tested by a lab</dd></div>
+        </dl>
+      </div>
     </section>
 
-    <section class="wrap narrow" aria-labelledby="what">
-      <h2 id="what">What it does</h2>
-      <dl class="list">
-        <div><dt>Compressed file check</dt><dd>Some zip files are built to fill up your computer when opened. The Nex spots them before you open them.</dd></div>
-        <div><dt>New program check (AI)</dt><dd>When a new program from an unknown maker shows up, The Nex gives it a risk score and tells you why.</dd></div>
-        <div><dt>Ransomware tripwire</dt><dd>Ransomware locks your files and asks for money. The Nex puts out decoy files and warns you if something tampers with them.</dd></div>
-        <div><dt>Sneaky command guard</dt><dd>It watches for hidden commands that attacks often use.</dd></div>
-        <div><dt>Nothing is deleted without you</dt><dd>Suspicious files are moved somewhere safe. You can put any of them back with one click.</dd></div>
-        <div><dt>Quick check any time</dt><dd>Start a quick scan from the app, or from the menu bar on a Mac.</dd></div>
-      </dl>
+    <section class="wrap compare" id="compare" aria-labelledby="compare-h">
+      <h2 id="compare-h">Which warning helps you decide?</h2>
+      <div class="pair">
+        <figure class="warning plain">
+          <div class="warning-head">
+            <svg class="mark mark-red" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="11"/><path d="M12 6.5v7" /><circle cx="12" cy="17.2" r="1.3" class="dotfill"/></svg>
+            <p class="warning-title">Threat found</p>
+          </div>
+          <p class="code">Trojan:Win32/Agent</p>
+          <p>Severity: Severe</p>
+          <p class="removed">Action: Removed</p>
+          <figcaption>A typical warning, drawn for comparison: a name, a level, and the file is already gone.</figcaption>
+        </figure>
+        <figure class="warning nex">
+          <div class="warning-head">
+            <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="7.2" fill="#161816"/><g fill="none" stroke="#FFFFFF"><circle cx="16" cy="16" r="10.9" stroke-width="1.7"/><g stroke-width="1.45"><ellipse cx="16" cy="16" rx="9.2" ry="3.8" transform="rotate(35 16 16)"/><ellipse cx="16" cy="16" rx="9.2" ry="3.8" transform="rotate(-35 16 16)"/></g></g><circle cx="16" cy="16" r="2.4" fill="#7CEB8E"/></svg>
+            <div>
+              <p class="warning-title">Trick zip file</p>
+              <p class="warning-sub">harmless-test-zip-bomb.zip &middot; Only watched</p>
+            </div>
+          </div>
+          <p>An archive built to expand far beyond its size and exhaust the disk or memory. It was caught before anything was extracted.</p>
+          <p class="code detail">compression ratio 1028.6:1 exceeds 100:1</p>
+          <p class="choice"><span>Always allow</span></p>
+          <figcaption>The Nex: what it is, why it was flagged, what happened, and your choice.</figcaption>
+        </figure>
+      </div>
+      <p class="evidence"><strong>70.2%</strong> <span>of Chrome's website certificate (SSL) warnings were clicked straight through, in a field study of over 25 million browser warnings. A warning only helps if people understand it. Source: <a href="https://www.usenix.org/conference/usenixsecurity13/technical-sessions/presentation/akhawe" rel="noopener noreferrer">Akhawe &amp; Felt, USENIX Security 2013</a></span></p>
     </section>
 
-    <section class="wrap band" aria-labelledby="diff">
+    <section class="wrap principles" aria-labelledby="diff">
       <h2 id="diff">How it is different</h2>
-      <div class="cols">
-        <p>Many protection tools send your files, or fingerprints of them, to a company to be judged. The Nex does not. It works without an account and without the internet.</p>
-        <p>It always explains itself. You see the risk score and the reasons, so you can decide for yourself.</p>
-        <p>It makes mistakes. In our tests it wrongly flagged about 1 in 200 safe programs. That is how often it is wrong about safe programs, not how much harmful software it catches. No independent lab has tested it.</p>
-        <p>With an optional account you can see all your computers in one place and start a scan on another one. The Nex also includes AegisMesh, a demo of a wearable that calls for help. It is only a simulation.</p>
+      <dl>
+        <div><dt>Explain, don't alarm</dt><dd>Every warning says what it found and why. You see the risk score and the reasons, so you can decide for yourself.</dd></div>
+        <div><dt>Your computer, your data</dt><dd>Many protection tools send your files, or fingerprints of them, to a company to be judged. The Nex does not. Its protection works without an account and without the internet. The app's window asks you to sign in.</dd></div>
+        <div><dt>Everything can be undone</dt><dd>Suspicious files are moved somewhere safe, never deleted on their own. You can put any of them back after entering your computer's password.</dd></div>
+        <div><dt>People decide</dt><dd>Each protection has its own switch. Once signed in, you can see all your computers in one place and start a scan on another one.</dd></div>
+        <div><dt>Say what it can't do</dt><dd>It makes mistakes. In our own tests the New program check (AI) wrongly flagged about 1 in 175 safe Windows programs (0.57%) from apps it had not learned from. On a public research set of safe Windows programs without a maker's signature (EMBER2024) it flagged about 1 in 45 (2.2%). On Windows, programs with a valid maker's signature are not judged by the AI. These numbers say how often it is wrong about safe programs, not how much harmful software it catches. They were measured before release on Windows programs only, and the released AI is trained again by our automatic build, so it can differ slightly. No independent lab has tested it. <a href="https://github.com/eeshanambati/the-nex/blob/v0.5.0/README.md#binary-ai" rel="noopener noreferrer">How we measured (README.md, "Binary AI")</a></dd></div>
+        <div><dt>Quiet by default</dt><dd>No ads, no cookies and no visitor statistics. The app speaks up when something needs you and stays out of the way the rest of the time.</dd></div>
+      </dl>
+    </section>
+
+    <section class="band" aria-labelledby="what">
+      <div class="wrap">
+        <h2 id="what">What it does</h2>
+        <dl class="list">
+          <div><dt>Compressed file check</dt><dd>Some zip files are built to fill up your computer when opened. The Nex spots them before you open them.</dd></div>
+          <div><dt>New program check (AI)</dt><dd>When a new program from an unknown maker shows up, The Nex gives it a risk score and tells you why.</dd></div>
+          <div><dt>Ransomware tripwire</dt><dd>Ransomware locks your files and asks for money. The Nex puts out decoy files and warns you if something tampers with them.</dd></div>
+          <div><dt>Sneaky command guard</dt><dd>It watches for hidden commands that attacks often use.</dd></div>
+          <div><dt>Known threats check: not active yet</dt><dd>This check compares files with a list of malware that is already known. No threat list is installed in this version, so it finds nothing yet. The app says so too.</dd></div>
+          <div><dt>Look-only first install</dt><dd>A new install starts by only looking: it tells you what it finds and does not move or stop anything until you change that in Settings.</dd></div>
+          <div><dt>Trusted work folders</dt><dd>If you write your own programs, you can mark your project folders as trusted, with an administrator's approval. Anything found there is reported to you and never acted on.</dd></div>
+          <div><dt>Nothing is deleted without you</dt><dd>Suspicious files are moved somewhere safe. You can put any of them back after entering your computer's password.</dd></div>
+          <div><dt>Quick check any time</dt><dd>Start a quick scan from the app, or from the menu bar on a Mac.</dd></div>
+          <div><dt>Help assistant</dt><dd>Ask questions about your protection in plain words, and it can take you to the right page of the app. Its AI runs on your computer through Ollama, so what you type stays on your computer. Setting it up downloads Ollama and an AI model (details on the <a href="privacy.html">privacy page</a>).</dd></div>
+          <div><dt>AegisMesh</dt><dd>A demo of a wearable that calls for help. It is only a simulation.</dd></div>
+        </dl>
       </div>
     </section>
 
-    <section class="wrap narrow" aria-labelledby="priv">
+    <section class="wrap privacy" aria-labelledby="priv">
       <h2 id="priv">Privacy</h2>
-      <p>This website does not track you: no cookies and no visitor statistics. The app never uploads your files. If you choose to sign in, a short summary of each computer is stored online so you can see it from the others. The <a href="privacy.html">privacy page</a> has every detail.</p>
+      <p>This website does not track you: no cookies and no visitor statistics. The app never uploads your files. When you sign in to the app, a short summary of each computer is stored online so you can see it from the others. The <a href="privacy.html">privacy page</a> has every detail.</p>
     </section>
 
     <section class="wrap dl" id="download" aria-labelledby="dl-h">
       <h2 id="dl-h">Download</h2>
       <div class="dl-area">
         <div class="dl-row">
-          <a class="btn" href="https://github.com/eeshanambati/the-nex/releases/download/v0.4.1/TheNexSetup.exe" rel="noopener noreferrer">Download for Windows</a>
-          <a class="btn" href="https://github.com/eeshanambati/the-nex/releases/download/v0.4.1/TheNex.pkg" rel="noopener noreferrer">Download for Mac</a>
+          <a class="btn" data-os="windows" href="https://github.com/eeshanambati/the-nex/releases/download/v0.5.0/TheNexSetup.exe" rel="noopener noreferrer">Download for Windows</a>
+          <a class="btn" data-os="mac" href="https://github.com/eeshanambati/the-nex/releases/download/v0.5.0/TheNex.pkg" rel="noopener noreferrer">Download for Mac</a>
         </div>
-        <p class="dl-note">Windows 10/11, 64-bit, 22 MB. Mac: Apple Silicon, installer, 26 MB, or <a href="https://github.com/eeshanambati/the-nex/releases/download/v0.4.1/TheNex.dmg" rel="noopener noreferrer">the .dmg</a> (28 MB).</p>
-        <p class="dl-note">Version 0.4.1. Built and tested automatically on Windows and macOS.</p>
+        <p class="dl-note">Windows 10/11, 64-bit, 22 MB. Mac: Apple Silicon, installer, 25 MB, or <a href="https://github.com/eeshanambati/the-nex/releases/download/v0.5.0/TheNex.dmg" rel="noopener noreferrer">the .dmg</a> (27 MB).</p>
+        <p class="dl-note">Version 0.5.0. Built and tested automatically on Windows and macOS. <a href="https://github.com/eeshanambati/the-nex/releases/tag/v0.5.0" rel="noopener noreferrer">What's new</a>.</p>
         <p class="dl-note">The installers do not carry an approved developer signature yet, so your computer shows a warning the first time. Windows: choose "More info", then "Run anyway". Mac: open System Settings, Privacy &amp; Security, and choose "Open Anyway".</p>
       </div>
       <p class="mobile-note">The Nex runs on Mac and Windows computers. Open this page on your computer to download it.</p>

@@ -50,10 +50,13 @@ Modes:
                             prints one JSON document and never changes anything
   --restore <ID>          restore a quarantined file by its quarantine ID
   --delete <ID>             permanently delete a quarantined file by its quarantine ID
-  --set <ENGINE>=<on|off>   toggle known_bad, zip_bomb, bin_ai, process_guard, canary or
-                            dry_run
+  --set <ENGINE>=<on|off>   toggle known_bad, zip_bomb, bin_ai, process_guard, canary,
+                            script_doc_check or dry_run
+                            (sprint F8: also watch_scope, the report-only whole-computer watch)
   --set scan_schedule=<off|daily|weekly>
                             run a report-only scan of Downloads and Desktop on a schedule
+  --set removable=<on|off>  USB drive check: a quick look-only check of each USB drive
+                            plugged in (off by default)
   --allow <SHA256>          never flag the one file with this SHA-256 again (needs
                             administrator rights); with --allow-name NAME and --allow-type TYPE
   --allow-event <ID>        the same for the file of one logged detection: the SHA-256 is the one
@@ -72,6 +75,8 @@ Modes:
                             rights)
   --untrust-folder <FOLDER> take a folder off the trusted work folders
   --list-work-folders       print the trusted work folders as JSON
+  --import-list <FILE>      install a newer known-threats list; it must be signed by The Nex's
+                            publisher (needs administrator rights)
   --help                    show this help
 
 Options:
@@ -93,16 +98,26 @@ pub enum Engine {
     ProcessGuard,
     Canary,
     DryRun,
+    // sprint F10: USB drive check
+    Removable,
+    // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+    ScriptDocCheck,
+    WatchScope, // sprint F8: whole-computer watch
 }
 
 impl Engine {
-    pub const ALL: [Engine; 6] = [
+    // sprint F8: whole-computer watch (9 with watch_scope)
+    pub const ALL: [Engine; 9] = [
         Engine::KnownBad,
         Engine::ZipBomb,
         Engine::BinAi,
         Engine::ProcessGuard,
         Engine::Canary,
         Engine::DryRun,
+        // sprint F10: USB drive check
+        Engine::Removable,
+        Engine::ScriptDocCheck, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+        Engine::WatchScope,     // sprint F8: whole-computer watch
     ];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -115,6 +130,13 @@ impl Engine {
             "process_guard" | "lotl" | "process" => Some(Engine::ProcessGuard),
             "canary" | "canaries" => Some(Engine::Canary),
             "dry_run" | "dryrun" => Some(Engine::DryRun),
+            // sprint F10: USB drive check
+            "removable" | "usb" | "usb_drive_check" => Some(Engine::Removable),
+            // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            "script_doc_check" | "script_doc" | "script_check" | "doc_check" => {
+                Some(Engine::ScriptDocCheck)
+            }
+            "watch_scope" | "whole_computer" | "wide_watch" => Some(Engine::WatchScope), // sprint F8: whole-computer watch
             _ => None,
         }
     }
@@ -127,6 +149,10 @@ impl Engine {
             Engine::ProcessGuard => "process_guard",
             Engine::Canary => "canary",
             Engine::DryRun => "dry_run",
+            // sprint F10: USB drive check
+            Engine::Removable => "removable",
+            Engine::ScriptDocCheck => "script_doc_check", // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            Engine::WatchScope => "watch_scope",          // sprint F8: whole-computer watch
         }
     }
 }
@@ -169,6 +195,8 @@ pub enum Mode {
     /// A project folder to trust (see `skiplist::Places::WorkFolders`).
     TrustFolder(PathBuf),
     UntrustFolder(PathBuf),
+    /// sprint F7: signed known-threats list. Install a signed list file (administrator only).
+    ImportList(PathBuf),
     ListWorkFolders,
     Help,
 }
@@ -284,6 +312,8 @@ where
                 Some(Mode::UntrustFolder(folder))
             }
             "--list-work-folders" => Some(Mode::ListWorkFolders),
+            // sprint F7: signed known-threats list
+            "--import-list" => Some(Mode::ImportList(take_path(&mut iter, "--import-list")?)),
             "--allow-name" => {
                 let name = take_value(&mut iter, "--allow-name")?;
                 allowlist::check_name(&name)?;
@@ -422,6 +452,11 @@ pub struct RuntimeToggles {
     pub process_guard_enabled: bool,
     pub canary_enabled: bool,
     pub dry_run: bool,
+    /// sprint F10: USB drive check (off by default; missing in older files: off).
+    pub removable_enabled: bool,
+    // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging); off by default
+    pub script_doc_check_enabled: bool,
+    pub watch_scope_enabled: bool, // sprint F8: whole-computer watch (off by default)
     /// Missing in files from before the schedule existed: off.
     #[serde(deserialize_with = "schedule::lenient")]
     pub scan_schedule: ScanSchedule,
@@ -436,7 +471,11 @@ impl Default for RuntimeToggles {
             process_guard_enabled: true,
             canary_enabled: true,
             dry_run: false,
+            script_doc_check_enabled: false, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            watch_scope_enabled: false,      // sprint F8: whole-computer watch
             scan_schedule: ScanSchedule::Off,
+            // sprint F10: USB drive check
+            removable_enabled: false,
         }
     }
 }
@@ -450,6 +489,10 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled,
             Engine::Canary => self.canary_enabled,
             Engine::DryRun => self.dry_run,
+            // sprint F10: USB drive check
+            Engine::Removable => self.removable_enabled,
+            Engine::ScriptDocCheck => self.script_doc_check_enabled, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            Engine::WatchScope => self.watch_scope_enabled, // sprint F8: whole-computer watch
         }
     }
 
@@ -461,6 +504,10 @@ impl RuntimeToggles {
             Engine::ProcessGuard => self.process_guard_enabled = enabled,
             Engine::Canary => self.canary_enabled = enabled,
             Engine::DryRun => self.dry_run = enabled,
+            // sprint F10: USB drive check
+            Engine::Removable => self.removable_enabled = enabled,
+            Engine::ScriptDocCheck => self.script_doc_check_enabled = enabled, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            Engine::WatchScope => self.watch_scope_enabled = enabled, // sprint F8: whole-computer watch
         }
     }
 
@@ -578,6 +625,10 @@ pub struct LiveToggles {
     process_guard: AtomicBool,
     canary: AtomicBool,
     dry_run: AtomicBool,
+    // sprint F10: USB drive check
+    removable: AtomicBool,
+    script_doc_check: AtomicBool, // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+    watch_scope: AtomicBool,      // sprint F8: whole-computer watch
     scan_schedule: AtomicU8,
     loaded_mtime: AtomicU64,
 }
@@ -591,6 +642,10 @@ impl LiveToggles {
             process_guard: AtomicBool::new(true),
             canary: AtomicBool::new(true),
             dry_run: AtomicBool::new(false),
+            // sprint F10: USB drive check
+            removable: AtomicBool::new(false),
+            script_doc_check: AtomicBool::new(false), // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            watch_scope: AtomicBool::new(false),      // sprint F8: whole-computer watch
             scan_schedule: AtomicU8::new(0),
             loaded_mtime: AtomicU64::new(0),
         };
@@ -624,6 +679,14 @@ impl LiveToggles {
             .store(toggles.process_guard_enabled, Ordering::SeqCst);
         self.canary.store(toggles.canary_enabled, Ordering::SeqCst);
         self.dry_run.store(toggles.dry_run, Ordering::SeqCst);
+        // sprint F10: USB drive check
+        self.removable
+            .store(toggles.removable_enabled, Ordering::SeqCst);
+        // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+        self.script_doc_check
+            .store(toggles.script_doc_check_enabled, Ordering::SeqCst);
+        self.watch_scope // sprint F8: whole-computer watch
+            .store(toggles.watch_scope_enabled, Ordering::SeqCst);
         self.scan_schedule
             .store(toggles.scan_schedule as u8, Ordering::SeqCst);
     }
@@ -640,7 +703,11 @@ impl LiveToggles {
             process_guard_enabled: self.process_guard.load(Ordering::SeqCst),
             canary_enabled: self.canary.load(Ordering::SeqCst),
             dry_run: self.dry_run.load(Ordering::SeqCst),
+            script_doc_check_enabled: self.script_doc_check.load(Ordering::SeqCst), // sprint F11/F12: Script and document check (one shared switch; keep one copy when merging)
+            watch_scope_enabled: self.watch_scope.load(Ordering::SeqCst), // sprint F8: whole-computer watch
             scan_schedule: self.scan_schedule(),
+            // sprint F10: USB drive check
+            removable_enabled: self.removable.load(Ordering::SeqCst),
         }
     }
 
@@ -884,6 +951,18 @@ impl AppConfig {
     pub fn load_known_bad(&mut self) -> Result<(), String> {
         let (path, loaded) = match &self.hash_list {
             Some(path) => (path.clone(), KnownBad::load(path)),
+            // sprint F7: signed known-threats list. The imported list (signed with the publisher's
+            // key, checked again here) and the shipped list are both tried and the newer one is
+            // used, so a broken or older imported list never hides the shipped one.
+            None if crate::list_signing::is_installed(&self.base_dir) => {
+                let path = resolve_data_file(&self.base_dir, known_bad::FILE_NAME, false);
+                let shipped = known_bad::ships_list().then(|| {
+                    KnownBad::load_shipped(&path).map_err(|e| format!("{}: {e}", path.display()))
+                });
+                let installed = crate::list_signing::load_installed(&self.base_dir);
+                self.known_bad = Arc::new(crate::list_signing::pick_newer(installed, shipped)?);
+                return Ok(());
+            }
             None if !known_bad::ships_list() => return Ok(()),
             None => {
                 // Never the working folder: a privileged one-shot scan started from a folder

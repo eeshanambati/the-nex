@@ -1,6 +1,76 @@
 # Upgrade log
 
+## Sprint `sprint/core-antivirus`: one hour (core antivirus features and the audit fixes)
+
+- **Start: 2026-12-01 10:52:43 IST. Deadline: 11:52:43 IST.** Stop starting new work at 11:32 (minute 40), code
+  freeze at 11:42 (minute 50), pull request by 11:49 (minute 57), report by 11:52.
+- Base: `upgrade/real-antivirus` at 0bba159 (Round 2 with main 30a93f0 merged in), then merged
+  `feature/assistant-actions` (58ae6f9) and `fix/audit-findings` (6b59bf5). Node tests 9/9 pass, `cargo fmt --check`
+  passes (minute 1.5).
+- **Build strategy (decision).** Smart App Control on this PC blocks every locally built executable, so no Rust is
+  compiled or tested here: `cargo fmt`, Node and Python tests run locally, and GitHub CI (Windows and macOS) is the
+  only Rust compiler. Each feature branch is pushed so CI runs on it in parallel; the macOS runners queue.
+  12 threads, 14 GB RAM, 201 GB free disk.
+- **Lanes (decision).** One builder agent per feature F1 to F18, each in its own worktree
+  (`.worktrees/wt-<id>`, branch `sprint/<id>` from this branch) and its own temp folder; an independent critic per
+  feature; merges into this branch one at a time behind a lock (`%TEMP%\nex-sprint-merge.lock`), each followed by
+  `cargo fmt --check` and the Node tests. Agents edit shared files in small, local hunks on their own branch rather
+  than as patch files, and resolve conflicts at merge by keeping both sides (decision: git merges handle overlapping
+  lists better than hand-applied patches).
+- Round 2's pull request is owned by the session that built it (`upgrade/real-antivirus`, CI running); it opens it
+  when CI is green and does not merge it.
+- 11:09 F4 merged: website figures carry their source ("1 in 175" kept with its method, USENIX 70.2% corrected), plain check names, scripts/test_web_claims.js, Node tests 10/10, fmt ok
+- 11:19 F10 merged: USB drive check on connect (off by default, look-only, trusted drives need admin; Rust not compiled yet, CI run 133 for 9e432a9 still queued), Node tests 11/11, fmt ok
+- 11:20 F5 merged: assistant buttons ask first and only panel-built, vetted buttons act on a click (no autoGo; ui/bot.js and scripts/test_bot.js only, no Rust; CI for 6ac4d08 not seen yet), Node tests 11/11, fmt ok
+- 11:22 F2 merged: app works without an account (sign-in skippable, no Supabase calls while signed out), reset email sent but the code step labelled not active yet, deletion request whose server function is repo files only (not deployed), calmer sync; ui/, docs/ and scripts/ only, no Rust, no conflicts, Node tests 13/13, fmt ok
+- 11:24 F3 merged: Known threats check shows "Not active yet: no threat list installed" everywhere until a list is installed (shared ui/knownlist.js; small Rust hunks in assistant.rs, menubar.rs, summary.rs not compiled here, CI not seen yet), CI runs every Python self-test and fails on an unlisted #[ignore] test, no conflicts, Node tests 14/14, Python self-tests 5/5, fmt ok
+- 11:25 F6 merged: installer registers thenex:// on Windows and a new deeplink.rs accepts only thenex://open, overview, activity or settings, bringing an open copy forward instead of a second dashboard (Rust not compiled here, CI for d1c1f0a not seen yet, link never clicked on a real Windows PC), scripts/test_deeplink.js, no conflicts, Node tests 15/15, fmt ok
+- 11:29 F18 merged: ransomware safety copies core module safety_copies.rs (opt-in, size-capped, restore asks first and never overwrites; not active yet: no setting, screen or schedule calls it; CI run 46584173809 on sprint/F18 green per builder, overall status only), lib.rs conflict with F10 resolved keeping both module lines, Rust not compiled here, Node tests 15/15, fmt ok
+- 11:32 F7 merged: known-threats lists accepted only when Ed25519-signed (new list_signing.rs, ed25519-compact, admin-only `--import-list`, refused lists leave the current one in use, freshness shown; built-in key is the placeholder 'none' so every real list is refused until Eeshan makes one; Rust not compiled here, CI run 146 for 3485515 queued at 11:25 per builder, not seen green), ui/app.js conflict with F3 resolved keeping F3's not-active labels and F7's freshness pills, sign_hash_list.py self-test passed, Node tests 15/15, fmt ok
+- 11:37 F12 merged: Script and document check, documents part (new doc_check.rs: Office macros, auto-run and remote-template links, old .doc/.xls VBA, PDF auto-run scripts/Launch/embedded files, documents inside zips 3 levels deep; off by default, report only, size/time capped, password-protected files reported as not checked; Rust not compiled here, no CI result seen for 9758f37), config.rs conflict with F10 resolved keeping both switches (Engine::ALL now 8), Node tests 15/15, fmt ok
+- 11:40 F8 merged: Whole-computer watch (new watch_scope.rs: adds Documents, Pictures, Videos/Movies, Music and the personal programs folder to live watching; off by default, report only (WIDE_WATCH events, never moves or deletes), skips the never-scan list, own folders, online-only files, links/junctions and decoys, burst limits 200 per folder, 20 shared by trusted work folders, 2,000 total per 10 s; Rust not compiled here, no CI result seen for 9540da0), config.rs, assistant.rs and ui/app.js conflicts with F10/F11/F12/F3 resolved keeping both sides (Engine::ALL now 9), Node tests 15/15, fmt ok
+- 11:42 F11 merged: Script and document check, scripts part (new script_check.rs: 37 rules kept as data for PowerShell, batch, VBScript, JScript, HTA, shell, Python and AppleScript; off by default, report only (SCRIPT_SUSPECT events), skips the never-scan list; Rust not compiled here, CI runs 117 and 128 were cancelled and run 150 for 1843524 was queued at 11:30 per builder, not seen green), conflicts in config.rs (kept the one shared ScriptDocCheck switch from F12 and dropped F11's duplicate copy, added the script_check alias), engine.rs (both doc_check and script_check calls), assistant.rs, ui/app.js and ui/bot.js resolved keeping both sides; to check: the Settings line still says documents are not active yet although F12's doc_check is now wired, Node tests 15/15, fmt ok
+
 Branch `upgrade/real-antivirus`.
+
+- 11:43 F1 merged by the lead after the freeze (must-finish group; its merger stopped at 11:42 while F11 held the
+  lock). One conflict in ui/bot.js: kept F5's vetButton export and F1's consentAnswer/openingStep, and added F1's
+  consent_yes and consent_no to F5's button allowlist (SETUP_SAYS), or Install and Not now would have been dropped
+  (checked in Node: both pass, a made-up button is still refused). ui/privacy.html says the local AI is set up only
+  after a yes. Node tests 16/16, fmt ok, Rust not compiled here.
+- 11:43 The lead's docs merged: README (sign-in optional and how often sync talks to the service, how a signed list is
+  imported and why every list is refused for now, the assistant, the still-missing list), FEATURES.md, and
+  docs/TECHNICAL.md (the EMBER-trained model shipped in v0.5.0).
+- **Freeze at 11:42:43.** Not merged, stopped by the freeze: F9, F13, F14, F15, F16, F17 (their branches
+  `sprint/<id>` are on GitHub with notes in `docs/features/<id>.md`).
+- **CI.** Checkpoint branch `sprint/ci-check-1` (cff6f8e: the sprint base with F2, F4, F5 and F10) passed on Windows
+  and macOS in run 46586223021. **The final run 46588897952 on this branch's head (5b67aa5, all twelve merges:
+  F1 to F8, F10 to F12, F18) passed on Windows (16 min 31 s) and macOS (9 min 3 s)**: format,
+  compile with `-D warnings`, every Rust and Node test (including every new sprint test), the live end-to-end checks,
+  the AI parity and false-positive check, the AegisMesh simulation, and both installers with their install, verify
+  and uninstall smoke tests. The macOS step that runs the ignored test `no_running_program_loses_its_protection`
+  passed (1 passed). Lane CI runs were cancelled during the sprint to free the runners.
+- **Installers** (from run 46588897952, not installed on any computer): `TheNexSetup-windows-x64` (22.3 MB, the
+  one-click Windows installer), `the-nex-macos` (51.2 MB, the macOS build), `the-nex-windows-x64` (27.4 MB,
+  the bare programs) and `aegismesh-windows-x64` (15.7 MB), at
+  https://github.com/eeshanambati/the-nex/actions/runs/46588897952 (signed-in GitHub account needed to download).
+- **Clippy (report only) findings in run 46588897952.** The run page shows "Process completed with exit code 101"
+  (macOS) and "exit code 1" (Windows). Both come from the clippy step, which F3 made report-only
+  (`continue-on-error`); no test failed. Clippy stops at the first crate that fails, so `the-nex-gui` and
+  `the-nex-daemon` were not linted. Findings, none of them a wrong result:
+  - `crates/the-nex-core/src/doc_check.rs:388` (F12): `entries < 0xFFFF && entries <= MAX_DECLARED_ENTRIES`; the
+    first test can never decide anything because `MAX_DECLARED_ENTRIES` is 50,000. Redundant, not a bug.
+  - `crates/the-nex-core/src/removable.rs:232` (F10): `% 3 == 0` instead of `.is_multiple_of(3)`.
+  - `crates/the-nex-core/src/script_check.rs:779` (F11): clippy asks for another form of `chunks_exact(2)`.
+  - `crates/the-nex-core/src/script_check.rs:822` (F11): `sort_by` could be `sort_by_key`.
+  - `crates/the-nex-core/src/platform/windows.rs:597` (before the sprint, Windows only): `chunks_exact(2)`.
+  - `crates/aegismesh-core/src/camera_taps.rs:63` and `tap_classifier.rs:146`: left alone (AegisMesh is out of
+    scope and is being renamed on its own branch).
+  Fix these and lint the other crates before making clippy blocking.
+- **Measured:** only F2's sync request rates, with simulated time (`scripts/test_sync_calm.js`): a quiet hour went
+  from 300 requests to 16, and a busy hour from 324 to 93. No detection rate or speed was measured.
+- Round 2's pull request: eeshanambati/the-nex#5 (opened by the lead at 11:21 from Round 2's prepared description;
+  not merged).
 
 ## Scope of this pass
 

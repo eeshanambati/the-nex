@@ -5,6 +5,8 @@ mod appearance;
 mod assistant;
 #[cfg(target_os = "macos")]
 mod camera;
+// sprint F6: thenex:// link on Windows
+mod deeplink;
 mod filecheck;
 #[cfg(target_os = "macos")]
 mod menubar;
@@ -63,6 +65,8 @@ struct KnownBadInfo {
     loaded: bool,
     entries: u64,
     created: Option<String>,
+    /// sprint F7: signed known-threats list. When an imported list was installed.
+    installed: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -180,6 +184,7 @@ fn setting_name(key: &str) -> &str {
         "process_guard" => "the Sneaky command guard",
         "canary" => "the Ransomware tripwire",
         "dry_run" => "Look-only mode (dry run)",
+        "script_doc_check" => "the Script and document check", // sprint F11
         "scan_schedule" => "the scheduled scan",
         other => other,
     }
@@ -399,6 +404,11 @@ fn dashboard_state() -> Result<DashboardState, String> {
             created: status
                 .as_ref()
                 .and_then(|s| s.known_bad_created)
+                .map(|d| d.to_rfc3339()),
+            // sprint F7: signed known-threats list
+            installed: status
+                .as_ref()
+                .and_then(|s| s.known_bad_installed)
                 .map(|d| d.to_rfc3339()),
         },
         model_path: display(&cfg.model_path),
@@ -1250,6 +1260,11 @@ async fn aegismesh(op: String, request: serde_json::Value) -> Result<serde_json:
 }
 
 fn main() {
+    // sprint F6: thenex:// link on Windows (an open copy comes forward; other links do nothing)
+    #[cfg(windows)]
+    if deeplink::handled_before_start() {
+        return;
+    }
     if admin::relaunch_if_wanted() {
         return;
     }
@@ -1304,9 +1319,12 @@ fn main() {
             assistant::assistant_chat,
             assistant::assistant_setup,
             assistant::assistant_set_auto_setup,
+            assistant::assistant_set_consent, // sprint F1: download consent
             assistant::assistant_stop,
             assistant::assistant_warm_up,
             assistant::open_ollama_download,
+            assistant::assistant_find_programs,
+            assistant::assistant_open,
             start_full_scan,
             scan_progress,
             cancel_scan,
@@ -1320,6 +1338,9 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("failed to start The Nex desktop app");
+    // sprint F6: thenex:// link on Windows
+    #[cfg(windows)]
+    deeplink::listen(app.handle().clone());
     app.run(|_app, _event| {
         #[cfg(target_os = "macos")]
         menubar::on_run_event(_app, &_event);

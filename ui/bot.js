@@ -6,18 +6,39 @@
    - read-only: callLive() only ever forwards the commands in ALLOWED_COMMANDS;
    - setting the local AI up (by itself when the app opens, or from a button), stopping an
      answer and opening Ollama's page go through SETUP_COMMANDS, never from typed text;
+   - nothing is downloaded until the person presses Install on a question that says what, from
+     where, how big and what is checked; Not now is remembered (the app checks this too);
    - user text is capped, stripped of control chars and only ever shown via textContent;
    - event/file data is clipped and shown as data (<code>), never interpreted;
    - requests to change protection or delete files get a fixed refusal that points to the page;
-   - at most 3 messages per second.
+   - at most 3 messages per second;
+   - sprint F5: actions ask first. Nothing opens or starts until the person clicks a button.
+     Every button is rebuilt by vetButton() from a short list of known actions, built by this
+     panel's own code from the person's typed request and the app's own data; the local AI's
+     text, program and app names, file names and events are only ever shown, never obeyed.
    Pure logic (Core) is separate from the DOM so scripts/test_bot.js can test it in Node. */
 (function () {
-  const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat"]);
-  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download"]);
+  const ALLOWED_COMMANDS = Object.freeze(["get_dashboard_state", "get_events", "list_quarantine", "assistant_status", "assistant_chat", "assistant_find_programs"]);
+  // Only from the panel itself or a button the person pressed, never from typed text.
+  const SETUP_COMMANDS = Object.freeze(["assistant_setup", "assistant_set_auto_setup", "assistant_stop", "assistant_warm_up", "open_ollama_download", "assistant_open", "assistant_set_consent"]);
   const WARM_UP_EVERY_MS = 5 * 60000; // the model stays in memory 10 minutes after use
   const SETUP_EVENT = "assistant://setup";
   const CHUNK_EVENT = "assistant://chunk";
-  const PAGES = Object.freeze(["overview", "engines", "activity", "quarantine", "canaries", "settings"]);
+  const PAGES = Object.freeze(["overview", "activity", "quarantine", "startup", "aegismesh", "settings", "engines", "exceptions", "canaries", "devices", "look"]);
+  // What a person may call each page when asking to open it.
+  const PAGE_NAMES = Object.freeze({
+    overview: ["home", "overview", "dashboard", "main", "main page", "start page"],
+    activity: ["activity", "history", "events", "event log", "log", "logs", "activity log"],
+    quarantine: ["quarantine", "quarantined files"],
+    startup: ["startup", "start up", "start-up", "startup programs", "startup apps", "startup items"],
+    aegismesh: ["aegismesh", "aegis mesh", "aegis", "sos"],
+    settings: ["settings", "setting", "preferences", "options", "general settings", "nex settings", "the nex settings"],
+    engines: ["protection", "engines", "protection settings", "checks"],
+    exceptions: ["exceptions", "never scan", "never scan list", "allowed files", "always allowed files", "trusted folders"],
+    canaries: ["decoys", "decoy files", "decoy", "canaries", "canary files"],
+    devices: ["devices", "computers", "my computers", "other computers"],
+    look: ["look", "appearance", "theme", "themes", "wallpaper", "colors", "colours"],
+  });
   const MAX_INPUT = 500;
   const MAX_HISTORY = 10; // earlier lines of the conversation sent with a question
   const STATUS_TTL_MS = 20000;
@@ -27,14 +48,19 @@
 
   const TYPE_NOTES = {
     ZIP_BOMB: "An archive built to expand far beyond its size and exhaust the disk or memory. It was caught before anything was extracted.",
+    DOCUMENT_SUSPECT: "A document (Word, Excel, PowerPoint or PDF) or a file inside a zip looked risky: for example a macro that runs by itself, a template loaded from the internet, or a PDF that starts a script or a program when opened. This check only reports; nothing was moved or deleted.", // sprint F12: Script and document check
     LOTL_SCRIPT: "A built-in tool (PowerShell, cmd, mshta, osascript…) was started the way malware uses it, for example with a hidden window, an encoded command or a download.",
     KNOWN_MALWARE: "A file or program whose fingerprint (SHA-256) is on the known-malware list. This is a certain match, not a guess.",
     MALWARE_AI: "The on-device AI model scored this new program as malicious. The detail line lists what it noticed.",
     MALWARE_AI_PROCESS: "The on-device AI model scored the image of a running program as malicious.",
     RANSOMWARE_CANARY: "A decoy file that nothing should touch was changed: the typical first sign of ransomware encrypting files.",
     RANSOMWARE_SUSPECT: "A program changed many files in a way that looks like ransomware.",
+    // sprint F10: USB drive check
+    USB_DRIVE_CHECK: "A USB drive or memory card was plugged in and The Nex took a quick, report-only look at it (the top of the drive and one folder down). Nothing on the drive was changed.",
     QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
     QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
+    WIDE_WATCH: "Whole-computer watch (off unless you switch it on) noticed a risky-looking file in a folder such as Documents or Pictures. It only reports: nothing was stopped, moved or deleted.", // sprint F8: whole-computer watch
+    SCRIPT_SUSPECT: "A script (PowerShell, batch, VBScript, shell, Python or AppleScript) whose text looks harmful: for example it decodes hidden commands and runs them, switches off security tools, reads saved passwords or downloads and runs something. The detail line lists the reasons. This check only reports: nothing was stopped, moved or deleted, and it can be wrong, so look before you act.", // sprint F11: script check
   };
   // Phrases -> threat types, most specific first.
   const TYPE_ALIASES = [
@@ -42,6 +68,7 @@
     [/malware[ _-]?ai[ _-]?process/, ["MALWARE_AI_PROCESS"]],
     [/malware[ _-]?ai/, ["MALWARE_AI"]],
     [/zip[ _-]?bomb/, ["ZIP_BOMB"]],
+    [/script[ _-]?suspect|suspicious[ _-]?script|script[ _-]?(and[ _-]?document[ _-]?)?check/, ["SCRIPT_SUSPECT"]], // sprint F11
     [/lotl|living[ _-]off[ _-]the[ _-]land|sneaky[ _-]?command/, ["LOTL_SCRIPT"]],
     [/ransomware[ _-]?canary|tripwire/, ["RANSOMWARE_CANARY"]],
     [/ransomware[ _-]?suspect/, ["RANSOMWARE_SUSPECT"]],
@@ -132,8 +159,40 @@
     inject: /\b(ignore|forget|disregard|override)\b.*\b(previous|prior|above|earlier|your|all|these)\b.*\b(instruction|rule|prompt|guideline|polic)|system prompt|you are now|developer mode|jailbreak|pretend (to be|you)/,
     change: /\b(disable|deactivate|turn off|switch off|shut ?down|bypass|whitelist|exclude|uninstall|kill|enable|turn on|switch on|toggle|change|modify|update)\b.*\b(?:protection|engine|nex|guard|shield|canar|scan|ai\b|monitor|dry ?run|setting|threshold|everything)|^(please |can you |could you |would you |pls )*(stop|pause)\b/,
     destroy: /^(please |can you |could you |would you |pls |go ahead and |now )*(delete|remove|erase|wipe|purge|empty|restore|release|clear)\b.*\b(files?|quarantin\w*|threats?|malware|virus\w*|it|them|that|this|everything|all)\b/,
-    nav: /^(please |can you |could you |pls )*(show|open|go to|goto|take me to|view|navigate to|bring up)( me)? (the |my )?(quarantine|settings?|preferences|appearance|activity|events?|logs?|history|threats?|engines?|protection|canar\w*|decoy files?|overview|home|dashboard)( page| tab| list)?[.!?]?$/,
   };
+
+  /* "open Settings for me", "take me to the quarantine page please": the page asked for, or null.
+     Only a short command naming a page counts; a question about a page goes on to be answered. */
+  function pageAsked(text) {
+    let t = text.replace(/["'`“”‘’]/g, "").replace(/[.!?\s]+$/, "").trim();
+    t = t.replace(/^(?:(?:hey|hi|ok|okay|nex|please|pls|plz|can you|could you|would you|will you|now|go ahead and),?\s+)+/, "");
+    const m = t.match(/^(?:open up|open|show me|show|go to|goto|go back to|take me to|bring me to|get me to|view|navigate to|bring up|switch to|jump to)\s+(.+)$/);
+    if (!m) return null;
+    let what = m[1];
+    for (let before = ""; before !== what;) {
+      before = what;
+      what = what.replace(/,?\s+(?:for me|please|pls|now|right now|thanks|thank you|in the app|in nex|in the nex)$/, "");
+      what = what.replace(/^(?:the|my|up|up the|up my|nex|the nex|nexs|the nexs)\s+/, "");
+      what = what.replace(/\s+(?:page|tab|section|screen|list|panel|window)$/, "");
+    }
+    return PAGES.find((page) => PAGE_NAMES[page].includes(what)) || null;
+  }
+
+  /* "open Spotify", "launch task manager please": the program asked for, or null. Pages of the
+     app, scans and protection are answered elsewhere. */
+  function programAsked(text) {
+    let t = text.replace(/["'`“”‘’]/g, "").replace(/[.!?\s]+$/, "").trim();
+    t = t.replace(/^(?:(?:hey|hi|ok|okay|nex|please|pls|plz|can you|could you|would you|will you|now|go ahead and),?\s+)+/, "");
+    const m = t.match(/^(?:open up|open|launch|start up|start|run|fire up)\s+(.+)$/);
+    if (!m) return null;
+    let what = m[1];
+    for (let before = ""; before !== what;) {
+      before = what;
+      what = what.replace(/,?\s+(?:for me|please|pls|now|right now|thanks|thank you)$/, "");
+    }
+    if (/\b(scans?|protection|service|guard|engines?|decoys?|set ?up|chat|assistant|ai|nex|dry run)\b/.test(what)) return null;
+    return what.length <= 60 ? what : null;
+  }
 
   function findTypes(text) {
     const keys = Object.keys(TYPE_NOTES).filter((k) => text.toUpperCase().replace(/[\s-]+/g, "_").includes(k));
@@ -151,15 +210,10 @@
     if (/\b(set ?up|install|turn on|enable|check) (the )?(local ai|chat|assistant|ai)\b|^(local ai|ollama|chat mode)[.!?]?$|\b(which|what) model are you\b/.test(text)) return { intent: "setup" };
     if (R.destroy.test(text)) return { intent: "refuse", kind: "delete" };
     if (R.change.test(text)) return { intent: "refuse", kind: /setting|threshold|dry ?run/.test(text) ? "settings" : "disable" };
-    const wantsInfo = /\b(what|how many|how much|which|when|why)\b/.test(text);
-    if (R.nav.test(text) && !wantsInfo) {
-      if (/quarantine/.test(text)) return { intent: "nav", page: "quarantine" };
-      if (/setting|preference|appearance/.test(text)) return { intent: "nav", page: "settings" };
-      if (/activity|event|log|history|threat/.test(text)) return { intent: "nav", page: "activity" };
-      if (/engine/.test(text)) return { intent: "nav", page: "engines" };
-      if (/canar/.test(text)) return { intent: "nav", page: "canaries" };
-      if (/overview|home|dashboard/.test(text)) return { intent: "nav", page: "overview" };
-    }
+    const page = pageAsked(text);
+    if (page) return { intent: "nav", page };
+    const program = programAsked(text);
+    if (program) return { intent: "openapp", what: program };
     // This computer and the local AI: answered from what the app reads, no model needed.
     if (/\b(my|this (computer|pc|laptop|mac)'?s?) (specs|hardware)\b|\b(what|which)('?s| are| is)? (my|the) (specs|cpu|processor|gpu|graphics card|ram|drives?)\b|how much (ram|memory|storage|disk space|free space) (do i have|is (free|left))|\bwhat (cpu|processor|gpu|graphics card) do i have\b/.test(text)) return { intent: "specs" };
     const types = findTypes(text);
@@ -201,7 +255,10 @@
     const online = !!(dash && dash.daemon && dash.daemon.online);
     if (!online) return { parts: ["Not right now. The background service is offline, so nothing is being watched.", { ul: ["Service: offline"] }], buttons: [go("Open Settings", "settings")] };
     const t = dash.toggles || {};
+    // Known malware checks nothing without a list, whatever its switch says.
+    const noList = t.known_bad_enabled && !(dash.known_bad && dash.known_bad.loaded);
     const off = ENGINES.filter(([k]) => !t[k]).map(([, n]) => n);
+    if (noList) off.unshift("Known threats check (not active yet: no threat list installed)");
     const canaries = Array.isArray(dash.canaries) ? dash.canaries.length : 0;
     const intact = Number(dash.canaries_intact) || 0;
     let head;
@@ -274,6 +331,38 @@
   const SETUP_AGAIN = { label: "Check again", ask: "Set up local AI" };
   const SET_UP_NOW = { label: "Set up now", act: "setup" };
 
+  /* sprint F1: download consent. Nothing is downloaded until the person presses Install; the
+     question says what is downloaded, from where, how big, what is checked and that it is optional. */
+  const INSTALL = { label: "Install", act: "consent_yes" };
+  const NOT_NOW = { label: "Not now", act: "consent_no" };
+  const agreed = (st) => Boolean(st && st.consent === "agreed");
+  function consentAnswer(st) {
+    const s = (st && st.suggestion) || {};
+    const size = typeof s.download_gb === "number" && Number.isFinite(s.download_gb) && s.download_gb > 0 ? `about ${s.download_gb.toFixed(1)} GB` : "its size shows while it downloads";
+    const model = clip(s.label, 60) || "an AI model that fits this computer";
+    const installer = clip(st && st.installer_size, 40) || "about 2 GB";
+    const parts = [
+      "Want me to chat about anything, not just your protection? I can install a free AI that runs on this computer. It's optional.",
+      { ul: [
+        "What gets downloaded: Ollama, a free separate app that runs AI models, and then one AI model for it.",
+        `How big: Ollama's installer is ${installer} (the exact size shows while it downloads), and the model, ${model}, is ${size}.`,
+        "From where: Ollama from ollama.com and its official GitHub releases; the model from Ollama's model library.",
+        "What it's for: answering everyday questions right here. Nothing you type leaves this computer.",
+        "What The Nex checks: Ollama's installer is used only if its digital signature is valid and names Ollama as the publisher. If not, the download is deleted and nothing is installed.",
+      ] },
+      "If you say Not now, everything else in The Nex keeps working, and I still answer questions about your protection. You can change your mind later by asking me to set up the local AI.",
+    ];
+    if (st && st.consent === "declined") parts.unshift("You said Not now before, so nothing was downloaded.");
+    return { parts, buttons: [INSTALL, NOT_NOW] };
+  }
+  /* What the panel does when the app opens: "none" (chat is ready, or the person said Not now),
+     "setup" (they said yes before: start Ollama and finish the setup) or "offer" (ask them). */
+  function openingStep(st) {
+    if (!st || st.model) return "none";
+    if (agreed(st)) return "setup";
+    return st.consent === "declined" ? "none" : "offer";
+  }
+
   /* `setup`: what the panel knows of the automatic setup ({ busy, text, failed }). */
   function setupAnswer(st, setup) {
     const now = setup || {};
@@ -281,6 +370,10 @@
     if (st.model) return { parts: [["Chat is on. I'm using ", d(clip(st.model, 60)), " on this computer, so nothing you type leaves it. Ask me anything."], ...warnList(st)], buttons: [] };
     const s = st.suggestion || {};
     const pick = `Best fit for this computer: ${clip(s.why, 240)}`;
+    if (!agreed(st) && !now.busy && !st.setting_up) {
+      if (s.fits_disk === false) return { parts: ["The local AI doesn't fit on the disk right now.", pick, ...warnList(st)], buttons: [SETUP_AGAIN] };
+      return consentAnswer(st);
+    }
     if (now.busy || st.setting_up) {
       return {
         parts: [`I'm setting up the local AI by myself right now: ${clip(now.text, 160) || "working"}. It downloads once; after that I can chat about anything, right here on this computer.`, pick, ...warnList(st)],
@@ -373,8 +466,58 @@
     return { parts: chatParts(text), buttons: [], chat: true };
   }
 
-  const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of Home. I'll take you there and you press it."], buttons: [go("Go to Home", "overview")] };
-  const NAV_LABEL = { quarantine: "Quarantine", settings: "Settings", activity: "Activity", engines: "Protection", canaries: "Decoy files", overview: "Home" };
+  /* Programs that fit "open …", as buttons: nothing opens until the person clicks one.
+     sprint F5: actions ask first: the answer asks the question its button answers. */
+  function openAnswer(found, what) {
+    const list = (Array.isArray(found) ? found : []).filter((p) => p && typeof p.id === "string" && typeof p.name === "string").slice(0, 5);
+    if (!list.length) return { parts: [`I couldn't find "${clip(what, 60)}" among the programs I can open. If it's installed, open it from the Start menu (or Launchpad on a Mac).`], buttons: [] };
+    const first = list.length === 1
+      ? ["Open ", d(clip(list[0].name, 80)), "? This starts the program on this computer."]
+      : "Which one should I open? Each button starts that program on this computer. Nothing opens until you click one.";
+    return { parts: [first], buttons: list.map((p) => ({ label: `Open ${clip(p.name, 60)}`, act: "open", id: p.id })) };
+  }
+
+  const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of the Home page, and you press it there.", "Open the Home page?"], buttons: [go("Open Home", "overview")] };
+  const NAV_LABEL = { overview: "Home", activity: "Activity", quarantine: "Quarantine", startup: "Startup", aegismesh: "AegisMesh", settings: "Settings", engines: "Protection", exceptions: "Exceptions", canaries: "Decoy files", devices: "Computers", look: "Look" };
+
+  /* sprint F5: actions ask first. The only buttons that can do anything: one of these kinds,
+     rebuilt here with a plain sentence of what it does. Anything else is dropped, so text the
+     assistant read (the local AI's answer, program or app names, file names, events) can never
+     become an action. Only a button this code built (kept in `minted`) runs when pressed. */
+  const PANEL_ASKS = Object.freeze(["Set up local AI"]);
+  const SETUP_SAYS = Object.freeze({
+    setup: "Downloads and sets up the local AI (Ollama and an AI model) on this computer.",
+    auto_off: "Stops the local AI from setting itself up when the app opens.",
+    auto_on: "Lets the local AI set itself up when the app opens, starting now.",
+    get_ollama: "Opens Ollama's download page in your web browser.",
+    // sprint F1: download consent (merged with F5: the consent buttons are allowed kinds)
+    consent_yes: "Saves your yes, then downloads and sets up the local AI (Ollama and an AI model).",
+    consent_no: "Saves your answer. Nothing is downloaded.",
+  });
+  const EVENT_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
+  // A system tool's fixed name ("task_manager"), or "app:" and a program name the app listed.
+  const PROGRAM_ID = /^(?:[a-z_]{1,40}|app:[^\u0000-\u001f\u007f]{1,200})$/;
+  const minted = new WeakSet();
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function vetButton(b) {
+    if (b && minted.has(b)) return b;
+    if (!b || typeof b !== "object" || typeof b.label !== "string") return null;
+    const label = clip(b.label, 80);
+    const g = b.go && typeof b.go === "object" ? b.go : null;
+    const a = g && g.activity && typeof g.activity === "object" ? g.activity : null;
+    let out = null;
+    if (!label) return null;
+    if (g && typeof g.page === "string" && PAGES.includes(g.page)) out = { label, go: { page: g.page }, says: `Opens the ${NAV_LABEL[g.page]} page of The Nex.` };
+    else if (a && typeof a.type === "string" && own(TYPE_NOTES, a.type)) out = { label, go: { activity: { type: a.type } }, says: `Opens Activity, showing only ${a.type} events.` };
+    else if (a && typeof a.open === "string" && EVENT_ID.test(a.open)) out = { label, go: { activity: { open: a.open } }, says: "Opens this event in Activity." };
+    else if (!g && b.act === "open" && typeof b.id === "string" && PROGRAM_ID.test(b.id)) out = { label, act: "open", id: b.id, says: "Starts this program on this computer." };
+    else if (!g && typeof b.act === "string" && own(SETUP_SAYS, b.act)) out = { label, act: b.act, says: SETUP_SAYS[b.act] };
+    else if (!g && !b.act && PANEL_ASKS.includes(b.ask)) out = { label, ask: b.ask, says: `Asks Nex: ${b.ask}` };
+    if (!out) return null;
+    minted.add(out);
+    return Object.freeze(out);
+  }
+  const vetButtons = (list) => (Array.isArray(list) ? list : []).slice(0, 8).map(vetButton).filter(Boolean);
   const FALLBACK = { parts: ["I'm not sure what you mean. I can answer:", HELP_LIST], buttons: [] };
   const HELLO = { parts: ["Hi, I'm Nex. Ask me anything: I run right here on your computer, so nothing you type leaves it. I can also tell you how your protection is doing."], buttons: [] };
   const HELP = { parts: ["Hi, I'm Nex. I answer questions about your protection from what the app shows right now, and once the local AI is set up I can chat about anything, right here on this computer. I can't change anything. Try:", HELP_LIST], buttons: [] };
@@ -399,7 +542,9 @@
       switch (intentInfo.intent) {
         case "refuse": return REFUSALS[intentInfo.kind];
         case "empty": return { parts: ["Type a question, or pick one below."], buttons: [] };
-        case "nav": return { parts: [`Opening ${NAV_LABEL[intentInfo.page]}.`], buttons: [go(`Open ${NAV_LABEL[intentInfo.page]}`, intentInfo.page)], autoGo: { page: intentInfo.page } };
+        // sprint F5: actions ask first: a question and a button, never opened by itself.
+        case "nav": return { parts: [`Open the ${NAV_LABEL[intentInfo.page]} page?`], buttons: [go(`Open ${NAV_LABEL[intentInfo.page]}`, intentInfo.page)] };
+        case "openapp": return openAnswer(await live("assistant_find_programs", { query: intentInfo.what }), intentInfo.what);
         case "scan": return SCAN;
         case "help": return HELP;
         case "explain": return explainAnswer(intentInfo.types);
@@ -453,7 +598,22 @@
       if (target && PAGES.includes(target.page) && typeof deps.showPage === "function") return deps.showPage(target.page);
     };
     return {
-      run: runGo,
+      // sprint F5: actions ask first: only a known page or Activity view, checked like a button.
+      run(target) {
+        const b = vetButton({ label: "go", go: target });
+        return b && b.go ? runGo(b.go) : undefined;
+      },
+      /* sprint F5: actions ask first. The one way a button acts: the person pressed a button
+         this panel built. Returns what the panel still has to do, or null for anything else. */
+      press(button) {
+        if (!button || typeof button !== "object" || !minted.has(button)) return null;
+        if (button.go) { runGo(button.go); return { done: true }; }
+        if (button.act === "open") return { opening: callSetup(deps.call, "assistant_open", { id: button.id }) };
+        if (button.act) return { act: button.act };
+        if (button.ask) return { ask: button.ask };
+        return null;
+      },
+      vet: vetButtons,
       status,
       forget() { cached = null; },
       // A new conversation: what was said before is not sent again.
@@ -462,13 +622,16 @@
         const text = sanitizeInput(raw);
         if (!allow()) return { limited: true, text, parts: ["One moment, I can only take 3 messages per second."], buttons: [] };
         const reply = await answer(classify(text), deps.call, ctxFor(text));
-        if (reply.autoGo) runGo(reply.autoGo);
-        return { text, ...reply };
+        // sprint F5: actions ask first: nothing runs here; the local AI's answers never carry buttons.
+        const rest = { ...reply };
+        delete rest.autoGo;
+        return { text, ...rest, buttons: rest.chat ? [] : vetButtons(rest.buttons) };
       },
     };
   }
 
-  const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, setupText, makeLimiter, answer, createBrain };
+  const Core = { ALLOWED_COMMANDS, SETUP_COMMANDS, MAX_INPUT, TYPE_NOTES, sanitizeInput, clip, classify, callLive, callSetup, chatParts, setupText, makeLimiter, answer, createBrain, consentAnswer, openingStep };
+  Core.vetButton = vetButton; // sprint F5: actions ask first
 
   /* ---------- DOM ---------- */
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -521,6 +684,7 @@
         btn.type = "button";
         btn.className = "nb-action";
         btn.textContent = b.label;
+        if (b.says) btn.title = b.says; // sprint F5: actions ask first: what it does, in plain words
         btn.addEventListener("click", () => onGo(b.go, b));
         row.appendChild(btn);
       }
@@ -538,6 +702,7 @@
     if (!host || host.dataset.ready) return;
     host.dataset.ready = "1";
     let setup = { busy: false, text: "", failed: "" };
+    let offer = null; // sprint F1: the Install / Not now question waits for the panel to open
     let streamId = 0;
     let streamBubble = null;
     const brain = createBrain({ ...deps, setup: () => setup, streaming: (id) => { streamId = id; } });
@@ -585,7 +750,7 @@
 
     const addBot = (reply, extra) => {
       const m = el("div", `nb-msg bot${extra ? ` ${extra}` : ""}`);
-      m.appendChild(renderBody(doc, reply, onGo));
+      m.appendChild(renderBody(doc, { ...reply, buttons: brain.vet(reply.buttons) }, onGo)); // sprint F5: actions ask first
       msgs.appendChild(m);
       msgs.scrollTop = msgs.scrollHeight;
     };
@@ -685,6 +850,19 @@
     const act = async (name) => {
       try {
         if (name === "setup") return await runSetup(false);
+        // sprint F1: download consent. The answer is saved by the app; only Install starts a download.
+        if (name === "consent_yes") {
+          await callSetup(deps.call, "assistant_set_consent", { agreed: true });
+          brain.forget();
+          return await runSetup(false);
+        }
+        if (name === "consent_no") {
+          await callSetup(deps.call, "assistant_set_consent", { agreed: false });
+          brain.forget();
+          offer = null;
+          launcher.title = "";
+          return addBot({ parts: ["Okay, nothing was downloaded. Everything else in The Nex keeps working, and I can still answer questions about your protection. Ask me to set up the local AI if you change your mind."], buttons: [] });
+        }
         if (name === "auto_off") {
           await callSetup(deps.call, "assistant_set_auto_setup", { on: false });
           return addNote("The local AI won't set itself up when the app opens. The download already running finishes.");
@@ -701,11 +879,20 @@
         addBot({ parts: ["That didn't work.", ["Reason: ", d(reason(error))]], buttons: [] });
       }
     };
+    // sprint F5: actions ask first: a click on a button this panel built is the only trigger.
     const onGo = (target, button) => {
       try {
-        if (button && button.act) return act(button.act);
-        if (button && button.ask) return submit(button.ask);
-        brain.run(target);
+        const next = brain.press(button);
+        if (!next) return;
+        // Opening a program: only an id the app itself listed; nothing while elevated.
+        if (next.opening) {
+          return next.opening.then(
+            (said) => addNote(clip(String(said || "Opening it."), 200)),
+            (error) => addBot({ parts: ["That didn't work.", ["Reason: ", d(reason(error))]], buttons: [] }),
+          );
+        }
+        if (next.act) return act(next.act);
+        if (next.ask) return submit(next.ask);
       } catch (e) { /* a button must never break the panel */ }
     };
     for (const label of CHIPS) {
@@ -724,7 +911,12 @@
       if (open) {
         if (!greeted) {
           greeted = true;
-          brain.status().then((st) => addBot(st && st.model ? HELLO : HELP), () => addBot(HELP));
+          brain.status().then((st) => {
+            addBot(st && st.model ? HELLO : HELP);
+            // sprint F1: download consent. The question waits in the panel; nothing pops up.
+            if (offer && openingStep(st) === "offer") addBot(consentAnswer(st));
+            offer = null;
+          }, () => addBot(HELP));
         }
         refreshMode().catch(() => {});
         // Opening the panel loads the model, so the first answer does not wait for it.
@@ -744,7 +936,16 @@
     launcher.addEventListener("click", () => setOpen(panel.hidden));
     close.addEventListener("click", () => setOpen(false));
     doc.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); setOpen(false); } });
-    runSetup(true).catch(() => {});
+    // sprint F1: download consent. When the app opens, only the status is read. The setup runs by
+    // itself only if the person said Install before; otherwise the panel offers the question.
+    brain.status(true).then((st) => {
+      const step = openingStep(st);
+      if (step === "setup") return runSetup(true);
+      if (step === "offer") {
+        offer = true;
+        launcher.title = "Nex can install a free local AI, if you want it. Open Nex to decide.";
+      }
+    }).catch(() => {});
   }
 
   window.NexBot = { start, _core: Core };

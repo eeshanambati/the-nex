@@ -16,6 +16,17 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
 
+# sprint F3: CI runs every test. Picked up automatically on Windows and macOS: every
+# scripts/test_*.js (Node), every scripts/*.py that offers --self-test, and every Rust test in the
+# workspace (cargo test --workspace). Tests marked #[ignore] are each listed, with what runs them
+# or why CI cannot, in scripts/check_ignored_tests.py, which fails CI on a new unlisted one.
+# Not run in CI, on purpose (details in docs/features/F3.md):
+# - the full EMBER2024 evaluation (a 4 GB download); CI scores the committed 2,040-row sample;
+# - the timing harnesses (bench_ai_hot_path, bench_known_bad, time_one_look_at_every_process):
+#   shared runners give noisy times, and their code is covered by the normal tests;
+# - clippy runs, but report-only: nobody can run it on the sprint PC, and it was already known
+#   to fail on existing code (UPGRADE_LOG.md), so a blocking clippy would turn every branch red.
+
 jobs:
   windows:
     name: Windows build, test and live verify
@@ -59,22 +70,29 @@ jobs:
           python -m pip install --disable-pip-version-check numpy onnx
           python scripts/train_onnx.py --out thenex_model.onnx
           python scripts/gen_test_zipbomb.py
-          python scripts/fetch_hash_list.py --self-test
-          python scripts/ember_eval.py --self-test
-          python scripts/ci_run.py --self-test
-          python scripts/standin_project.py --self-test
+          # sprint F3: CI runs every test. Every scripts/*.py that offers --self-test runs it, so
+          # new ones are picked up; then no Rust test may be skipped (#[ignore]) without a reason.
+          foreach ($script in Get-ChildItem scripts -Filter *.py) {
+            if (Select-String -Path $script.FullName -Pattern '--self-test' -SimpleMatch -Quiet) {
+              "self-test: $($script.Name)"
+              python $script.FullName --self-test
+              if ($LASTEXITCODE -ne 0) { throw "$($script.Name) --self-test failed" }
+            }
+          }
+          python scripts/check_ignored_tests.py
+          if ($LASTEXITCODE -ne 0) { throw "a Rust test is skipped (#[ignore]) without a reason" }
 
       # On-device hand/face models for AegisMesh's emergency signs: pinned, SHA-256 verified,
       # embedded into the apps at build time.
       - name: Fetch the vision runtime and test the sign recogniser
         run: |
           python scripts/fetch_vision_models.py
-          node scripts/test_signs.js
-          node scripts/test_report.js
-          node scripts/test_setup.js
-          node scripts/test_filecheck.js
-          node scripts/test_startup.js
-          node scripts/test_summary.js
+          # Every Node test; pwsh only fails a step on the last command's exit code, so each
+          # one is checked.
+          foreach ($test in Get-ChildItem scripts/test_*.js) {
+            node $test.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($test.Name) failed" }
+          }
 
       - name: cargo check
         id: check
@@ -94,6 +112,15 @@ jobs:
       # trained above. No download; the full evaluation only ever runs locally.
       - name: Binary AI on the EMBER2024 sample
         run: python scripts/ember_eval.py check
+
+      # sprint F3: CI runs every test. Report-only (see the note at the top): its findings show
+      # as annotations without failing the build.
+      - name: Clippy (report only)
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          rustup component add clippy
+          cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # A native crash (e.g. STATUS_ACCESS_VIOLATION) has no Rust backtrace, so rerun the
       # core unit tests under cdb and print the faulting stack. Diagnostic only.
@@ -279,20 +306,20 @@ jobs:
           python -m pip install --disable-pip-version-check numpy onnx
           python scripts/train_onnx.py --out thenex_model.onnx
           python scripts/gen_test_zipbomb.py
-          python scripts/fetch_hash_list.py --self-test
-          python scripts/ember_eval.py --self-test
-          python scripts/ci_run.py --self-test
-          python scripts/standin_project.py --self-test
+          # sprint F3: CI runs every test (see the Windows job).
+          for script in scripts/*.py; do
+            if grep -qF -- '--self-test' "$script"; then
+              echo "self-test: $script"
+              python "$script" --self-test
+            fi
+          done
+          python scripts/check_ignored_tests.py
 
       - name: Fetch the vision runtime and test the sign recogniser
         run: |
           python scripts/fetch_vision_models.py
-          node scripts/test_signs.js
-          node scripts/test_report.js
-          node scripts/test_setup.js
-          node scripts/test_filecheck.js
-          node scripts/test_startup.js
-          node scripts/test_summary.js
+          # Every Node test (bash stops at the first that fails).
+          for test in scripts/test_*.js; do node "$test"; done
 
       - name: cargo check
         id: check
@@ -308,6 +335,22 @@ jobs:
       # trained above. No download; the full evaluation only ever runs locally.
       - name: Binary AI on the EMBER2024 sample
         run: python scripts/ember_eval.py check
+
+      # sprint F3: CI runs every test. The macOS-only ignored test that checks every running
+      # program keeps its protection depends on what the runner runs, so it reports only.
+      - name: Ignored tests CI can run (report only)
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          THENEX_MODEL_PATH: ${{ github.workspace }}/thenex_model.onnx
+        run: cargo test --workspace --tests --locked -- --ignored --exact process_guard::tests::no_running_program_loses_its_protection
+
+      - name: Clippy (report only)
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          rustup component add clippy
+          cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # Runs even when tests fail (the job stays failed) so one CI run reports on
       # packaging and the live verifier too.

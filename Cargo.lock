@@ -900,6 +900,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "15401da73a9ed8c80e3b2d4dc05fe10e7b72d7243b9f614e516a44fa99986e88"
 
 [[package]]
+name = "ed25519-compact"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4415,6 +4421,7 @@ name = "the-nex-core"
 version = "0.5.0"
 dependencies = [
  "chrono",
+ "ed25519-compact",
  "goblin",
  "libc",
  "memmap2",
@@ -4456,6 +4463,7 @@ dependencies = [
  "the-nex-core",
  "ureq",
  "url",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

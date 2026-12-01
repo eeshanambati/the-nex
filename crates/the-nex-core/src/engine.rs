@@ -8,6 +8,7 @@ use crate::process_guard;
 use crate::quarantine::{self, Severity, ThreatEvent};
 use crate::scan_jobs::{self, ScanJobs};
 use crate::schedule::{self, Scheduler};
+use crate::script_check; // sprint F11: script check
 use crate::skiplist;
 use crate::status::{self, ResourceUsage, Telemetry};
 use crate::zip_bomb;
@@ -277,7 +278,8 @@ fn not_here_yet(metadata: &fs::Metadata) -> bool {
     is_cloud_placeholder(metadata) && (metadata.is_file() || cfg!(target_os = "macos"))
 }
 
-fn is_dataless(path: &Path) -> bool {
+// sprint F8: whole-computer watch (watch_scope skips online-only files the same way)
+pub(crate) fn is_dataless(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| not_here_yet(&m))
 }
 
@@ -345,6 +347,8 @@ pub fn scan_path(cfg: &AppConfig, scanner: &BinaryAiScanner, path: &Path, teleme
         return;
     }
     let kind = classify_file(path);
+    crate::doc_check::check_and_report(cfg, path, true); // sprint F12: Script and document check
+    script_check::check_and_report(cfg, path); // sprint F11: script check (report only)
     let hash = cfg.known_bad_active();
     // Programs and archives are parsed, so they must be complete. Every other file is only
     // hashed: a half-written one simply does not match, and the write that completes it
@@ -545,6 +549,8 @@ pub fn scan_tree(
                 break 'walk;
             }
             let file_kind = classify_file(&path);
+            crate::doc_check::check_and_report(cfg, &path, false); // sprint F12: Script and document check
+            script_check::check_and_report(cfg, &path); // sprint F11: script check (report only)
             let hash = hash_active
                 && (limits.hash_every_file
                     || known_bad::is_listed_type(&path, file_kind != FileKind::Other));
@@ -1026,11 +1032,22 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
         });
     }
 
+    // sprint F10: USB drive check
+    {
+        let (cfg, scanner) = (Arc::clone(&cfg), Arc::clone(&scanner));
+        let (telemetry, shutdown) = (Arc::clone(&telemetry), Arc::clone(&shutdown));
+        spawn_worker(&mut workers, "nex-removable", move || {
+            crate::removable::run(cfg, scanner, telemetry, shutdown)
+        });
+    }
     let mut watcher = build_watcher(scan_tx.clone(), canary_tx.clone());
     let mut watched: HashMap<String, PathBuf> = HashMap::new();
     if let Some(w) = watcher.as_mut() {
         refresh_watches(&cfg, w, &mut watched, &watch_plan(&cfg));
     }
+    // sprint F8: whole-computer watch
+    let mut wide = crate::watch_scope::WideWatch::default();
+    wide.refresh(&cfg, &scanner, watched.values());
     // On-demand scans requested by the desktop app (see scan_jobs).
     let jobs = Arc::new(ScanJobs::default());
     let mut scheduler = Scheduler::load(&cfg);
@@ -1061,6 +1078,7 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
             last_settings = Instant::now();
             if let Some(toggles) = cfg.toggles.reload_if_changed(&cfg.settings_file) {
                 logger::info(format!("settings reloaded: {toggles:?}"));
+                last_discovery = None; // sprint F8: whole-computer watch switch applies now
             }
             cfg.allowed.refresh();
             let refusal = cfg.allowed.error();
@@ -1082,7 +1100,8 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
         }
         if last_status.is_none_or(|t| t.elapsed() >= STATUS_INTERVAL) {
             last_status = Some(Instant::now());
-            telemetry.set_watched_dirs(watched.values().cloned().collect());
+            // sprint F8: whole-computer watch folders are listed with the others
+            telemetry.set_watched_dirs(watched.values().cloned().chain(wide.dirs()).collect());
             own_process.refresh_processes_specifics(
                 ProcessesToUpdate::Some(&[own_pid]),
                 true,
@@ -1114,6 +1133,7 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
             if let Some(w) = watcher.as_mut() {
                 refresh_watches(&cfg, w, &mut watched, &watch_plan(&cfg));
             }
+            wide.refresh(&cfg, &scanner, watched.values()); // sprint F8: whole-computer watch
             let _ = canary_tx.send(CanaryMsg::SetDirs(canary_dirs(&cfg)));
         }
         thread::sleep(MAIN_TICK);
@@ -1125,6 +1145,7 @@ pub fn run(mut cfg: AppConfig, shutdown: Arc<AtomicBool>) {
     jobs.cancel();
     jobs.join();
     drop(watcher);
+    drop(wide); // sprint F8: whole-computer watch
     drop(scan_tx);
     drop(canary_tx);
     for worker in workers {

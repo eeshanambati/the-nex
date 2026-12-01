@@ -56,6 +56,8 @@ pub struct KnownBad {
     count: usize,
     created: u64,
     checksum: Digest32,
+    /// sprint F7: when an imported (signed) list was installed; `None` for any other list.
+    installed: Option<DateTime<Utc>>,
 }
 
 impl fmt::Debug for KnownBad {
@@ -78,6 +80,7 @@ impl KnownBad {
             count: 0,
             created: 0,
             checksum: [0; 32],
+            installed: None,
         }
     }
 
@@ -121,6 +124,7 @@ impl KnownBad {
             count: count as usize,
             created,
             checksum,
+            installed: None,
         })
     }
 
@@ -151,6 +155,35 @@ impl KnownBad {
         (self.count > 0)
             .then(|| Utc.timestamp_opt(self.created as i64, 0).single())
             .flatten()
+    }
+
+    /// sprint F7: the 56-byte header, rebuilt from the checked fields (what a list signature covers).
+    pub fn header(&self) -> [u8; HEADER_LEN] {
+        let mut out = [0u8; HEADER_LEN];
+        out[..8].copy_from_slice(&MAGIC);
+        out[8..16].copy_from_slice(&(self.count as u64).to_le_bytes());
+        out[16..24].copy_from_slice(&self.created.to_le_bytes());
+        out[24..].copy_from_slice(&self.checksum);
+        out
+    }
+
+    /// sprint F7: SHA-256 of the body (all zero for the empty list).
+    pub fn checksum(&self) -> &Digest32 {
+        &self.checksum
+    }
+
+    /// sprint F7: the created time as written in the header, Unix seconds.
+    pub fn created_secs(&self) -> u64 {
+        self.created
+    }
+
+    /// sprint F7: when an imported list was installed on this computer.
+    pub fn installed(&self) -> Option<DateTime<Utc>> {
+        self.installed
+    }
+
+    pub fn set_installed(&mut self, when: DateTime<Utc>) {
+        self.installed = Some(when);
     }
 
     /// True when the file with this SHA-256 is on the list.

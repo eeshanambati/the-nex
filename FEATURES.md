@@ -221,3 +221,46 @@ place; what was missing is listed here.
 - **Website:** the report form sends kind, message, optional details, contact email and app
   version to the Supabase `reports` table. **CI** also runs an EMBER2024 sample check and
   publishes a GitHub Release with the installers for a `v*` tag (no in-app updater).
+
+## Sprint `sprint/core-antivirus` (2026-12-01)
+
+Status at the end of the sprint (11:52 IST), with the final CI result added afterwards. CI run 46588897952 on
+this branch's head (5b67aa5, all twelve merges) passed on Windows and macOS: format, compile with `-D warnings`,
+every Rust and Node test, the live end-to-end checks, both installers with their install and uninstall smoke
+tests, the AI false-positive check and the AegisMesh simulation. Its report-only clippy step found style issues,
+no failing test (see UPGRADE_LOG.md). Every new protection is off by default and report-only. Branches that were
+not merged are on GitHub as `sprint/<id>`, with notes in `docs/features/<id>.md` on that branch. Times and
+evidence: UPGRADE_LOG.md.
+
+| # | Feature | Status | Tests that prove it | What you need to do |
+|---|---|---|---|---|
+| F1 | Local AI asks before downloading (Ollama), signer pinned to Ollama | Done and merged (by the lead, just after the freeze); CI passed on Windows and macOS (run 46588897952) | scripts/test_consent.js, scripts/test_bot.js, Rust tests in assistant.rs and platform signer tests | Nothing to set up. Try Install once on a real Windows PC and Mac. |
+| F2 | Sign-in optional, password reset, account-deletion request, privacy page, calmer sync | Done and merged; CI passed on Windows and macOS (run 46588897952) | scripts/test_signin_optional.js (42 checks), scripts/test_sync_calm.js (14 checks), test_auth.js, test_sync.js | Deploy the deletion function (docs/server/account-deletion/README.md); add the code to Supabase's reset email template. |
+| F3 | Honest "Not active yet: no threat list installed" labels; CI runs every test | Done and merged; CI passed on Windows and macOS (run 46588897952) | scripts/test_knownlist.js, test_setup.js, test_filecheck.js; CI loops over every scripts/test_*.js | Fix the clippy findings listed in UPGRADE_LOG.md, then make clippy blocking. |
+| F4 | Website: every number has a source, honest wording | Done and merged; CI passed (run 46588897952). Not deployed | scripts/test_web_claims.js | Deploy web/ when you are happy with it (nothing was deployed). |
+| F5 | Assistant asks before it opens anything; what it reads is untrusted | Done and merged; CI passed on Windows and macOS (run 46588897952) | scripts/test_bot.js (button allowlist, no auto-open, injected text does nothing) | Nothing. |
+| F6 | "Open The Nex" link on Windows (thenex://) | Done and merged; CI passed on Windows and macOS (run 46588897952). Never clicked on a real PC | scripts/test_deeplink.js, Rust tests in deeplink.rs | Click the website button once on a Windows PC with the new installer. |
+| F7 | Signed known-threats list: import, signature, freshness | Done and merged; CI passed on Windows and macOS (run 46588897952). No list ships; every list is refused until the key exists | Rust tests in list_signing.rs and known_bad.rs, scripts/sign_hash_list.py --self-test | Make the Ed25519 key offline and put its public half in crates/the-nex-core/list_signing.pub; find a list source whose licence allows it. |
+| F8 | Whole-computer watch (report only, off by default) | Done and merged; CI passed on Windows and macOS (run 46588897952) | Rust tests in watch_scope.rs | Nothing to set up; it is off until switched on. |
+| F9 | Scan a folder or drive (report only) | Done but not merged: stopped by the freeze (branch sprint/F9) | scripts/test_folderscan.js, Rust tests in custom_scan.rs | Nothing. |
+| F10 | USB drive check (report only, off by default) | Done and merged; CI passed on Windows and macOS (run 46588897952) | scripts/test_removable.js, Rust tests in removable.rs | Nothing; USB disks that Windows calls fixed disks are not detected yet. |
+| F11 | Script check (report only, off by default) | Done and merged; CI passed on Windows and macOS (run 46588897952) | Rust tests in script_check.rs (engine-level test included) | Nothing. |
+| F12 | Office, PDF and archive check (report only, off by default) | Done and merged; CI passed on Windows and macOS (run 46588897952) | Rust tests in doc_check.rs | Nothing. |
+| F13 | Download origin check and known-bad address list | Done but not merged: stopped by the freeze (branch sprint/F13) | Rust tests in origin.rs | No address list ships; an administrator has to install one. |
+| F14 | Startup change alerts and the leftovers helper | Partly done and labelled, not merged (branch sprint/F14): "Turn this off" is not active yet | scripts/test_startup_leftovers.js, Rust tests in startup_watch.rs | Nothing; "Turn this off" is not active yet. |
+| F15 | Protection changed and tamper alerts | Done but not merged: stopped by the freeze (branch sprint/F15) | scripts/test_protection_events.js, Rust tests in protection_events.rs, daemon CLI test | Nothing. |
+| F16 | Online file check (opt-in cloud reputation, off, no server) | Partly done and labelled, not merged (branch sprint/F16): not active, no server exists | scripts/test_reputation.js, Rust tests in reputation.rs | Build and host the server from the spec, choose its data, add privacy wording. Not active until then. |
+| F17 | Attachment folders (checks attachments after your mail app saves them) | Done but not merged: stopped by the freeze (branch sprint/F17) | scripts/test_attachments.js, Rust tests in attachments.rs | Nothing; check the folders with real mail apps. |
+| F18 | Ransomware safety copies (opt-in, capped) | Partly done and labelled, merged; CI passed (run 46588897952): the module and its tests only, not switched on anywhere | Rust tests in safety_copies.rs | Not switched on anywhere: needs a setting, a timer and a restore screen first. |
+
+### Still missing, and why (not built in the sprint)
+
+| Missing | Why |
+|---|---|
+| Blocking a program before it runs | Needs a kernel driver or deep operating-system hooks; it cannot be built or safely tested in an hour. The Nex sees a new program about half a second after it starts. |
+| Firewall, network traffic inspection, phishing protection in browsers | Needs a network driver and a browser extension. |
+| Rootkit and boot-time scanning | Needs code that runs before the operating system, or a kernel driver. |
+| A code-signing certificate for the installers | Has to be bought, with an identity check, by the owner. |
+| Independent lab testing | Can only come from an outside lab. |
+| VPN, password manager, parental controls, PC cleaner | Not security checks of files and programs; out of scope. |
+| Full backup and full ransomware rollback | The sprint's F18 is at most a small, opt-in safety net, not a backup. |

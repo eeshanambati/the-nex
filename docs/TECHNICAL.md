@@ -343,7 +343,7 @@ file is missing is a fixed formula that still trusts signature blocks.
 real Windows programs, malware included; it contains no program files. `scripts/ember_eval.py`
 turns each row into our 14 features and scores it with the shipped model through the engine's
 own code. Results on the whole test split, the 0.4.1 model → the model
-trained with EMBER rows (not released yet): 538,877 programs from the last 12 weeks of the data
+trained with EMBER rows (first released in v0.5.0): 538,877 programs from the last 12 weeks of the data
 (weekly files dated 22 September to 14 December 2024), 269,072 of them malware. The 0.4.1 model
 never trained on real malware. The new one trained on the 52 weeks before these, and its settings
 were chosen on the last 8 of those weeks. The split was not untouched before that: a feasibility

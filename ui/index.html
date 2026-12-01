@@ -40,7 +40,7 @@
       </span>
       <div>
         <p class="login-name">The Nex</p>
-        <p class="login-line">Local endpoint protection. Sign in to open your dashboard.</p>
+        <p class="login-line">Local endpoint protection. An account is optional: you only need one to see all your computers in one place.</p>
       </div>
     </section>
     <section class="login-card">
@@ -52,7 +52,20 @@
         <input class="login-input" id="login-password" name="password" type="password" autocomplete="current-password" required minlength="6" maxlength="72">
         <button class="btn btn-primary" id="login-submit" type="submit"><span class="spinner" aria-hidden="true"></span><span class="label">Sign in</span></button>
         <p class="login-msg" id="login-msg" role="alert"></p>
+        <!-- sprint F2: password reset with a code from the reset email -->
+        <div id="login-reset-code" hidden>
+          <p class="login-msg">Not active yet: the reset email does not include a code yet.</p>
+          <label class="field-label" for="login-code">Code from the reset email</label>
+          <input class="login-input" id="login-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" spellcheck="false">
+          <label class="field-label" for="login-new-password">New password</label>
+          <input class="login-input" id="login-new-password" type="password" autocomplete="new-password" minlength="6" maxlength="72">
+          <button class="btn" id="login-reset-finish" type="button">Save new password</button>
+        </div>
         <button class="link" id="login-toggle" type="button">New here? Create account</button>
+        <button class="link" id="login-forgot" type="button">Forgot your password?</button>
+        <!-- sprint F2: sign-in is optional -->
+        <button class="btn" id="login-skip" type="button">Skip for now</button>
+        <p class="login-msg">You can use every protection, scan and setting without an account. Sign in later from the Computers page.</p>
       </form>
     </section>
   </main>
@@ -506,6 +519,7 @@
         </section>
 
         <section class="page" id="page-devices">
+          <div class="panel" id="account-panel"></div><!-- sprint F2: sign-in is optional -->
           <div class="panel">
             <div class="panel-head"><h2>Your computers</h2></div>
             <div class="dev-list" id="devices-list"></div>
@@ -540,6 +554,8 @@
   <script src="summary.js"></script>
   <script src="filecheck.js"></script>
   <script src="startup.js"></script>
+  <!-- sprint F3: honest known-threats labels -->
+  <script src="knownlist.js"></script>
   <script src="setup.js"></script>
   <script src="app.js"></script>
 </body>

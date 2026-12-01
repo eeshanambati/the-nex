@@ -829,8 +829,9 @@ fn engine_states(
             "Known threats check",
             state(
                 Engine::KnownBad,
+                // sprint F3: honest known-threats labels
                 (!list)
-                    .then(|| "the list is not loaded or is empty".to_string())
+                    .then(|| "not active yet, no threat list installed".to_string())
                     .or_else(|| files.clone()),
             ),
         ),
@@ -1346,7 +1347,7 @@ mod tests {
         status.canaries.clear();
         status.full_disk_access = None;
         let v = states(Some(all_on), Some(&status));
-        assert!(v[0].contains("list is not loaded"), "{v:?}");
+        assert!(v[0].contains("no threat list installed"), "{v:?}"); // sprint F3
         assert!(v[1].contains("no folder is being watched"), "{v:?}");
         assert!(v[2].contains("model is not loaded"), "{v:?}");
         assert!(working(&v[3]), "{v:?}");

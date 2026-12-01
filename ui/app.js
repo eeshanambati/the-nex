@@ -40,6 +40,9 @@ const TOGGLE_FIELDS = {
   process_guard: "process_guard_enabled",
   canary: "canary_enabled",
   dry_run: "dry_run",
+  removable: "removable_enabled", // sprint F10: USB drive check
+  watch_scope: "watch_scope_enabled", // sprint F8: whole-computer watch
+  script_doc_check: "script_doc_check_enabled", // sprint F11: script and document check
 };
 const RED_TYPES = new Set(["ZIP_BOMB", "RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT", "MALWARE_AI", "MALWARE_AI_PROCESS", "KNOWN_MALWARE"]);
 const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
@@ -47,6 +50,7 @@ const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
 const TYPE_LABELS = {
   KNOWN_MALWARE: "Known malware",
   ZIP_BOMB: "Trick zip file",
+  DOCUMENT_SUSPECT: "Risky document", // sprint F12: Script and document check
   MALWARE_AI: "Risky program",
   MALWARE_AI_PROCESS: "Risky running program",
   LOTL_SCRIPT: "Dangerous command",
@@ -55,10 +59,13 @@ const TYPE_LABELS = {
   QUICK_SCAN: "Quick scan",
   FULL_SCAN: "Full scan",
   SCHEDULED_SCAN: "Scheduled scan",
+  USB_DRIVE_CHECK: "USB drive check", // sprint F10: USB drive check
   QUARANTINE_RESTORE: "Put back",
   QUARANTINE_DELETE: "Deleted",
   ALLOWLIST: "Always allowed",
   NEVER_SCAN: "Never scan",
+  WIDE_WATCH: "Found by whole-computer watch", // sprint F8: whole-computer watch
+  SCRIPT_SUSPECT: "Suspicious script", // sprint F11: script check
 };
 function typeLabel(type) {
   return TYPE_LABELS[type] || String(type || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -114,6 +121,7 @@ const state = {
 const SEARCH_PAGES = new Set(["activity", "quarantine"]);
 const TYPE_NOTES = {
   ZIP_BOMB: "An archive built to expand far beyond its size and exhaust the disk or memory. It was caught before anything was extracted.",
+  DOCUMENT_SUSPECT: "A document (Word, Excel, PowerPoint or PDF) or a file inside a zip looked risky: for example a macro that runs by itself, a template loaded from the internet, or a PDF that starts a script or a program when opened. This check only reports; nothing was moved or deleted.", // sprint F12: Script and document check
   LOTL_SCRIPT: "A built-in tool (PowerShell, cmd, mshta, osascript…) was started the way malware uses it, for example with a hidden window, an encoded command or a download.",
   KNOWN_MALWARE: "A file or program whose fingerprint (SHA-256) is on the known-malware list. This is a certain match, not a guess.",
   MALWARE_AI: "The on-device AI model scored this new program as malicious. The detail line lists what it noticed.",
@@ -123,6 +131,9 @@ const TYPE_NOTES = {
   QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
   QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
   SCHEDULED_SCAN: "A scan The Nex started by itself on your schedule. It only reports what it finds and never moves or deletes anything.",
+  // sprint F10: USB drive check
+  USB_DRIVE_CHECK: "A USB drive or memory card was plugged in and The Nex took a quick look at it. It only reports; nothing on the drive is changed, moved or deleted.",
+  SCRIPT_SUSPECT: "A script (PowerShell, batch, VBScript, shell, Python or AppleScript) whose text looks harmful: for example it decodes hidden commands and runs them, switches off security tools, reads saved passwords or downloads and runs something. The detail line lists the reasons. This check only reports: nothing was stopped, moved or deleted, and it can be wrong, so look before you act.", // sprint F11: script check
 };
 
 const $ = (id) => document.getElementById(id);
@@ -473,6 +484,12 @@ const ENGINE_NAMES = [
   ["bin_ai", "New program check (AI)", "An AI on this computer gives programs from unknown makers a risk score.", "binary AI (bin_ai)"],
   ["process_guard", "Sneaky command guard", "Stops built-in tools such as PowerShell when they are started the way attacks use them, to download or hide things.", "living-off-the-land command guard (process_guard)"],
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
+  // sprint F10: USB drive check (an extra check: not one of the five counted on Home)
+  ["removable", "USB drive check", "When you plug in a USB stick or memory card, The Nex takes a quick look at it and tells you what it found. It only reports: nothing on the drive is changed. Off unless you switch it on.", "removable-volume arrival scan (removable)"],
+  // sprint F8: whole-computer watch (an extra, report-only check: not one of the five counted on Home)
+  ["watch_scope", "Whole-computer watch", "Off at first. Also watches your Documents, Pictures, Videos, Music and your own programs folder while things change. It only tells you what it finds and never moves or deletes anything. Folders on your never-scan list are skipped, and busy trusted work folders are only sampled.", "whole-computer live watching (watch_scope), report only"],
+  // sprint F11: script and document check (extra, report-only; not counted in the five)
+  ["script_doc_check", "Script and document check", "Reads scripts (PowerShell, batch, VBScript, shell, Python, AppleScript) and tells you when one looks like it hides commands, switches off security, steals passwords or downloads and runs things. It only reports: it never stops, moves or deletes anything. Documents (Office files, PDFs): not active yet. Off until you switch it on.", "script content inspection (script_check)"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */
@@ -512,12 +529,17 @@ function buildEngineTiles() {
   }));
 }
 
+// sprint F3: honest known-threats labels. "Not active yet: no threat list installed" until the
+// service reports a list; then "Active: N known threats, list of DATE" (ui/knownlist.js).
+function knownListLabel(d) {
+  return window.NexKnownList ? window.NexKnownList.describe(d).label : "Not active yet: no threat list installed";
+}
+
 function engineStateText(engine, d) {
   const t = d.thresholds || {};
-  const kb = d.known_bad || {};
   const decoys = (d.canaries || []).length;
   return {
-    known_bad: kb.loaded ? `${count(kb.entries)} known files` : "No list installed yet",
+    known_bad: knownListLabel(d), // sprint F3: honest known-threats labels
     zip_bomb: `Flags more than ${t.max_ratio}:1`,
     bin_ai: d.model_loaded ? "AI model loaded" : "Basic checks only",
     process_guard: `${count(d.processes_watched)} programs watched`,
@@ -525,10 +547,17 @@ function engineStateText(engine, d) {
   }[engine];
 }
 
+/** How many of the five checks really work: switched on, and for Known malware a list installed
+    (with no list it checks nothing, whatever its switch says). */
+function workingChecks(d) {
+  const t = d.toggles || {};
+  const others = ["zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
+  return others + (window.NexKnownList ? (window.NexKnownList.working(d) ? 1 : 0) : 0); // sprint F3: honest known-threats labels
+}
+
 /** Home's dial, tile captions and decoy count, from the same dashboard state as the rest. */
 function renderHome(d) {
-  const t = d.toggles || {};
-  const on = ["known_bad_enabled", "zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
+  const on = workingChecks(d);
   const fill = $("dial-fill");
   if (!fill) return;
   fill.style.strokeDasharray = `${d.daemon.online ? on / 5 : 0} 1`;
@@ -577,6 +606,7 @@ function buildEngineRows() {
         el("h3", { text: title }),
         el("p", { className: "muted", text: description }),
         el("p", { className: "muted small", text: `Technical name: ${technical}` }),
+        el("p", { className: "small", attrs: { "data-engine-note": engine } }), // sprint F3: honest known-threats labels
         el("details", { className: "more" }, [el("summary", { text: "Technical details" }), thresholds]),
       ]),
       el("button", { className: "switch", attrs: { role: "switch", "aria-checked": "false", "data-engine": engine, "aria-label": title } }),
@@ -584,10 +614,35 @@ function buildEngineRows() {
   }
 }
 
+// sprint F3: honest known-threats labels. The Protection page card says plainly whether the
+// Known threats check works, why not, and what to do.
+function renderKnownListNote(d) {
+  const note = document.querySelector('[data-engine-note="known_bad"]');
+  if (!note || !window.NexKnownList) return;
+  const list = window.NexKnownList.describe(d);
+  note.textContent = list.active ? `${list.label}.` : `${list.label}. ${list.reason} ${list.todo}`;
+  note.className = list.active ? "small" : "small muted";
+}
+
 function fillThresholds(engine, values) {
   const holder = document.querySelector(`[data-thresholds="${engine}"]`);
   if (!holder) return;
   holder.replaceChildren(...values.map((value) => el("span", { className: "pill", text: value })));
+}
+
+// sprint F7: signed known-threats list. Plain freshness: how many, how old, when installed.
+function knownListFreshness(kb, now = Date.now()) {
+  const ago = (iso) => {
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return "at an unknown time";
+    const days = Math.floor((now - ms) / 86400000);
+    if (days <= 0) return "today";
+    return days === 1 ? "yesterday" : `${days} days ago`;
+  };
+  const items = [`${count(kb.entries)} known threats`];
+  if (kb.created) items.push(`list made ${ago(kb.created)}`);
+  if (kb.installed) items.push(`installed ${ago(kb.installed)}`);
+  return items;
 }
 
 function facts(list, entries, badges) {
@@ -647,7 +702,9 @@ function renderDashboard(d) {
   const kb = d.known_bad || {};
   renderToggles(d.toggles, true);
 
-  fillThresholds("known_bad", kb.loaded ? [`${count(kb.entries)} hashes`, `list of ${String(kb.created).slice(0, 10)}`] : ["no list installed"]);
+  // sprint F3 + F7: honest "not active yet" labels without a list; plain freshness with one.
+  fillThresholds("known_bad", kb.loaded ? knownListFreshness(kb) : ["not active yet", "no threat list installed"]);
+  renderKnownListNote(d); // sprint F3: honest known-threats labels
   fillThresholds("zip_bomb", [
     `ratio > ${t.max_ratio}:1 above ${t.min_ratio_check_mb} MB`,
     `size ≤ ${t.max_uncompressed_gb} GB`,
@@ -698,12 +755,12 @@ function renderDashboard(d) {
 /** What protection needs, each on or off. */
 function protectionItems(d) {
   const t = d.toggles || {};
-  const on = ["known_bad_enabled", "zip_bomb_enabled", "bin_ai_enabled", "process_guard_enabled", "canary_enabled"].filter((k) => t[k]).length;
+  const on = workingChecks(d);
   const decoys = (d.canaries || []).length;
   return [
     { ok: d.daemon.online, text: "The background service is off", goto: "settings" },
     { ok: on === 5, text: `${on} of 5 protections are on`, goto: "engines" },
-    ...(t.known_bad_enabled ? [{ ok: Boolean(d.known_bad && d.known_bad.loaded), text: "Known threats check: no list of known malware installed", goto: "engines" }] : []),
+    ...(t.known_bad_enabled ? [{ ok: Boolean(window.NexKnownList && window.NexKnownList.describe(d).active), text: "Known threats check: not active yet (no threat list installed)", goto: "engines", focus: "known_bad" }] : []), // sprint F3: honest known-threats labels
     { ok: Boolean(d.model_loaded), text: "New program check (AI): its model is not loaded", goto: "engines", focus: "bin_ai" },
     { ok: decoys > 0 && d.canaries_intact === decoys, text: `${d.canaries_intact} of ${decoys} decoy files in place`, goto: "canaries" },
     { ok: !d.dry_run, text: "Look-only mode is on: nothing is stopped", goto: "engines" },
@@ -774,6 +831,7 @@ const TYPE_COLOURS = {
   MALWARE_AI: "var(--ink)",
   MALWARE_AI_PROCESS: "var(--ink)",
   LOTL_SCRIPT: "var(--amber)",
+  SCRIPT_SUSPECT: "var(--amber)", // sprint F11: script check
 };
 
 function renderChartFacts(days, byType) {
@@ -2251,9 +2309,9 @@ function openMenuPage(page) {
 
 function startDashboard() {
   wire();
-  if (window.NexSync) window.NexSync.start(call);
+  if (window.NexSync) window.NexSync.start(call); // sprint F2: sign-in is optional: starts only with a session, or later at sign-in
   call("drop_is_never_scan", { on: false }).catch(() => {}); // a reload starts on the first page
-  // Offline assistant (ui/bot.js): read-only, starts only after sign-in like everything else here.
+  // Offline assistant (ui/bot.js): read-only, starts with or without an account (sprint F2).
   if (window.NexBot) {
     const tauriEvents = window.__TAURI__ && window.__TAURI__.event;
     const listen = tauriEvents ? (name, handler) => tauriEvents.listen(name, handler) : null;
@@ -2281,5 +2339,7 @@ function startDashboard() {
   }
 }
 
-// Fail closed: the dashboard only starts once NexAuth confirms a valid session.
+// sprint F2: sign-in is optional. The dashboard starts with or without an account; NexAuth.gate
+// restores a saved session, offers sign-in once on a first run, and starts device sync after sign-in.
 if (window.NexAuth && window.NexAuth.gate) window.NexAuth.gate(startDashboard);
+else { $("login").hidden = true; document.querySelector(".app").hidden = false; startDashboard(); }

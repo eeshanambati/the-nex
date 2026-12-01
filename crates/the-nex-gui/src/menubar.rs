@@ -21,7 +21,8 @@ fn status_text() -> String {
     };
     let t = &state.toggles;
     let on = [
-        t.known_bad_enabled,
+        // sprint F3: honest known-threats labels (with no list it checks nothing: not counted)
+        t.known_bad_enabled && state.known_bad.loaded,
         t.zip_bomb_enabled,
         t.bin_ai_enabled,
         t.process_guard_enabled,
@@ -34,8 +35,9 @@ fn status_text() -> String {
         "Engine service offline".into()
     } else if state.dry_run {
         "Look-only mode · nothing is stopped".into()
-    } else if on == 5 && !state.known_bad.loaded {
-        "Partial protection · no Known threats list".into()
+    } else if on == 4 && t.known_bad_enabled && !state.known_bad.loaded {
+        // sprint F3: honest known-threats labels
+        "4 of 5 on · Known threats check not active yet: no threat list".into()
     } else if on == 5 {
         "Protected · 5 of 5 protections on".into()
     } else {

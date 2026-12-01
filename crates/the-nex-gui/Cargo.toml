@@ -24,6 +24,10 @@ ureq.workspace = true
 native-tls.workspace = true
 url.workspace = true
 
+# sprint F6: thenex:// link on Windows (already in the lockfile through the-nex-core)
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Already in the lockfile through tauri; used for the camera permission prompt.
 objc2 = "0.6.5"

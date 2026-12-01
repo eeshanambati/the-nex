@@ -24,4 +24,5 @@ pub mod schedule;
 pub mod skiplist;
 pub mod startup;
 pub mod status;
+pub mod watch_scope; // sprint F8: whole-computer watch
 pub mod zip_bomb;

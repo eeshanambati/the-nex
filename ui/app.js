@@ -41,6 +41,7 @@ const TOGGLE_FIELDS = {
   canary: "canary_enabled",
   dry_run: "dry_run",
   removable: "removable_enabled", // sprint F10: USB drive check
+  watch_scope: "watch_scope_enabled", // sprint F8: whole-computer watch
 };
 const RED_TYPES = new Set(["ZIP_BOMB", "RANSOMWARE_CANARY", "RANSOMWARE_SUSPECT", "MALWARE_AI", "MALWARE_AI_PROCESS", "KNOWN_MALWARE"]);
 const AMBER_TYPES = new Set(["LOTL_SCRIPT"]);
@@ -62,6 +63,7 @@ const TYPE_LABELS = {
   QUARANTINE_DELETE: "Deleted",
   ALLOWLIST: "Always allowed",
   NEVER_SCAN: "Never scan",
+  WIDE_WATCH: "Found by whole-computer watch", // sprint F8: whole-computer watch
 };
 function typeLabel(type) {
   return TYPE_LABELS[type] || String(type || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -481,6 +483,8 @@ const ENGINE_NAMES = [
   ["canary", "Ransomware tripwire", "Hidden decoy files: when two change within two minutes, The Nex stops the program writing the most at that moment (a signed app other than a script interpreter is only reported).", "canary files (canary)"],
   // sprint F10: USB drive check (an extra check: not one of the five counted on Home)
   ["removable", "USB drive check", "When you plug in a USB stick or memory card, The Nex takes a quick look at it and tells you what it found. It only reports: nothing on the drive is changed. Off unless you switch it on.", "removable-volume arrival scan (removable)"],
+  // sprint F8: whole-computer watch (an extra, report-only check: not one of the five counted on Home)
+  ["watch_scope", "Whole-computer watch", "Off at first. Also watches your Documents, Pictures, Videos, Music and your own programs folder while things change. It only tells you what it finds and never moves or deletes anything. Folders on your never-scan list are skipped, and busy trusted work folders are only sampled.", "whole-computer live watching (watch_scope), report only"],
 ];
 
 /** Home tiles: the same plain names as the Protection page, with a shorter line each. */

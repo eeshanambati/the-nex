@@ -57,6 +57,7 @@
     USB_DRIVE_CHECK: "A USB drive or memory card was plugged in and The Nex took a quick, report-only look at it (the top of the drive and one folder down). Nothing on the drive was changed.",
     QUARANTINE_RESTORE: "You restored this file from quarantine to where it was found.",
     QUARANTINE_DELETE: "You deleted this file from quarantine for good.",
+    WIDE_WATCH: "Whole-computer watch (off unless you switch it on) noticed a risky-looking file in a folder such as Documents or Pictures. It only reports: nothing was stopped, moved or deleted.", // sprint F8: whole-computer watch
   };
   // Phrases -> threat types, most specific first.
   const TYPE_ALIASES = [

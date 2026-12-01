@@ -137,8 +137,9 @@ def run_work(project: Path) -> dict:
     results = []
     # Its programs get only the settings they need, as an app that starts tools should; a shell
     # given the caller's whole environment may be told to load other code first (BASH_ENV, ENV).
-    keep = ("PATH", "HOME", "LANG", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR")
-    env = {name: value for name, value in os.environ.items() if name.upper() in keep}
+    # (On Windows the whole environment is passed: PowerShell needs more of it.)
+    keep = ("PATH", "HOME", "LANG", "TMPDIR", "USER")
+    env = None if os.name == "nt" else {k: v for k, v in os.environ.items() if k in keep}
     for argv in commands(project):
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         done = subprocess.run(argv, capture_output=True, timeout=60, creationflags=flags, env=env)

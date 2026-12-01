@@ -225,15 +225,16 @@ fn add_dirs(plan: &mut Vec<(PathBuf, bool)>, dirs: Vec<PathBuf>) {
     }
 }
 
-/// The hook in `engine::refresh_watches`: once the switch is off (or the engine watches one chosen
-/// folder only), the attachment folders this feature added stop being watched at the next
-/// rediscovery, instead of staying watched until the service restarts.
+/// The hook in `engine::refresh_watches`: once the switch is off, the attachment folders this
+/// feature added stop being watched at the next rediscovery, instead of staying watched until the
+/// service restarts. With one chosen folder (`--watch-dir`) this feature adds nothing, so nothing is
+/// taken away either: the chosen folder stays watched even when it is itself a mail folder.
 pub fn unwatch_when_off(
     cfg: &AppConfig,
     watcher: &mut RecommendedWatcher,
     watched: &mut HashMap<String, PathBuf>,
 ) {
-    if cfg.watch_dir.is_none() && cfg.engine_enabled(Engine::Attachments) {
+    if cfg.watch_dir.is_some() || cfg.engine_enabled(Engine::Attachments) {
         return;
     }
     let os = MailPlatform::current();
@@ -262,8 +263,10 @@ fn text_key(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
-/// True when `path` is inside one of the mail-only locations of `platform` (not Downloads or the
-/// temporary folder, which keep their usual rules).
+/// True when the text of `path` names one of the mail-only locations of `os` anywhere in it (not
+/// Downloads or the temporary folder). Text only, so it is a cheap first filter and never enough on
+/// its own: anyone can make folders with these names inside Downloads or the temporary folder.
+/// `judging_config_for` also checks the real folders under each user's home.
 pub fn in_attachment_folder_for(os: MailPlatform, path: &Path) -> bool {
     let key = text_key(path);
     locations(os)
@@ -275,13 +278,59 @@ pub fn in_attachment_folder_for(os: MailPlatform, path: &Path) -> bool {
         })
 }
 
-/// The hook at the start of `engine::scan_path`: while the switch is on, a file inside a mail-only
-/// attachment folder is judged in look-only mode (reported, never moved). Everything else is judged
-/// with `cfg` unchanged.
-pub fn judging_config<'a>(cfg: &'a AppConfig, path: &Path) -> Cow<'a, AppConfig> {
+/// The real mail-only folders of `os` under each of `homes` (existing or not). Downloads and the
+/// temporary folder are not among them.
+fn attachment_roots(os: MailPlatform, homes: &[PathBuf]) -> Vec<PathBuf> {
+    homes
+        .iter()
+        .flat_map(|home| {
+            locations(os)
+                .iter()
+                .filter(|loc| !loc.already_watched)
+                .map(move |loc| join_rel(home, loc.rel))
+        })
+        .collect()
+}
+
+/// The folders the live watch covers without this feature, with their usual actions: the chosen
+/// folder (`--watch-dir`), or Downloads, Desktop and the temporary folders that are not on the
+/// never-scan list (as `engine::watch_plan` builds them).
+/// For the lead: when F8 (whole-computer watching) merges, add its watch roots here, so this feature
+/// never lowers the protection F8 gives in these folders.
+fn other_watched_dirs(cfg: &AppConfig) -> Vec<PathBuf> {
+    if let Some(dir) = &cfg.watch_dir {
+        return vec![dir.clone()];
+    }
+    platform::discover_watched_dirs()
+        .into_iter()
+        .filter(|dir| !cfg.is_skipped(dir))
+        .collect()
+}
+
+/// Look-only only for a file that this feature alone brings into view: the dry run is off, the
+/// switch is on, the path text names a mail folder (cheap, no disk access), the path is really
+/// inside a mail-only folder under one of `homes` (a path with ".." never is), and no other watched
+/// folder covers it. `homes` and `other_watches` are only asked for once the text test has matched.
+fn judging_config_with<'a>(
+    cfg: &'a AppConfig,
+    os: MailPlatform,
+    path: &Path,
+    homes: impl FnOnce() -> Vec<PathBuf>,
+    other_watches: impl FnOnce() -> Vec<PathBuf>,
+) -> Cow<'a, AppConfig> {
     if cfg.is_dry_run()
         || !cfg.engine_enabled(Engine::Attachments)
-        || !in_attachment_folder_for(MailPlatform::current(), path)
+        || !in_attachment_folder_for(os, path)
+    {
+        return Cow::Borrowed(cfg);
+    }
+    let in_real_mail_folder = attachment_roots(os, &homes())
+        .iter()
+        .any(|root| platform::path_is_within(path, root));
+    if !in_real_mail_folder
+        || other_watches()
+            .iter()
+            .any(|dir| platform::path_is_within(path, dir))
     {
         return Cow::Borrowed(cfg);
     }
@@ -289,6 +338,31 @@ pub fn judging_config<'a>(cfg: &'a AppConfig, path: &Path) -> Cow<'a, AppConfig>
         dry_run: true,
         ..cfg.clone()
     })
+}
+
+/// Look-only for a file inside a real mail-only folder under one of `homes`, never for a folder
+/// with the same names anywhere else (such as inside Downloads or the temporary folder). Tests pass
+/// their own `homes`; other watched folders are not considered here (see `judging_config`).
+pub fn judging_config_for<'a>(
+    cfg: &'a AppConfig,
+    os: MailPlatform,
+    homes: &[PathBuf],
+    path: &Path,
+) -> Cow<'a, AppConfig> {
+    judging_config_with(cfg, os, path, || homes.to_vec(), Vec::new)
+}
+
+/// The hook at the start of `engine::scan_path`: while the switch is on, a file inside a real
+/// mail-only attachment folder of a user on this computer, which no other watched folder covers, is
+/// judged in look-only mode (reported, never moved). Everything else is judged with `cfg` unchanged.
+pub fn judging_config<'a>(cfg: &'a AppConfig, path: &Path) -> Cow<'a, AppConfig> {
+    judging_config_with(
+        cfg,
+        MailPlatform::current(),
+        path,
+        platform::user_home_dirs,
+        || other_watched_dirs(cfg),
+    )
 }
 
 #[cfg(test)]
@@ -523,6 +597,11 @@ mod tests {
         let on = cfg_in(&root, true);
         unwatch_when_off(&on, &mut watcher, &mut watched);
         assert_eq!(watched.len(), 2, "kept while the switch is on");
+        // One chosen folder (`--watch-dir`) that is itself a mail folder is never unwatched.
+        let mut chosen = cfg_in(&root, false);
+        chosen.watch_dir = Some(mail.clone());
+        unwatch_when_off(&chosen, &mut watcher, &mut watched);
+        assert_eq!(watched.len(), 2, "the chosen folder stays watched");
         let off = cfg_in(&root, false);
         unwatch_when_off(&off, &mut watcher, &mut watched);
         assert_eq!(watched.into_values().collect::<Vec<_>>(), vec![other]);
@@ -540,25 +619,132 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// A plainly spelled stand-in home folder: the judging tests compare path text only, so it
+    /// does not need to exist (a temporary folder may be spelled with a short name on Windows).
+    fn plain_home(name: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(r"C:\Users").join(name)
+        } else {
+            PathBuf::from("/Users").join(name)
+        }
+    }
+
+    fn mail_rels() -> [(MailPlatform, &'static [&'static str]); 2] {
+        [
+            (MailPlatform::Windows, OUTLOOK),
+            (MailPlatform::Mac, APPLE_MAIL),
+        ]
+    }
+
     #[test]
     fn files_in_mail_folders_are_only_reported_while_the_switch_is_on() {
         let root = temp_home("judge");
+        let home = plain_home("sam");
+        let homes = vec![home.clone()];
+        let on = cfg_in(&root, true);
+        let off = cfg_in(&root, false);
+        assert!(!on.is_dry_run());
+        for (os, rel) in mail_rels() {
+            // Clean example: a file in the real mail folder is only reported.
+            let inside = join_rel(&home, rel).join("a.js");
+            let judged = judging_config_for(&on, os, &homes, &inside);
+            assert!(
+                matches!(judged, Cow::Owned(_)) && judged.is_dry_run(),
+                "{os:?}"
+            );
+            // Downloads keeps its usual rules.
+            let outside = home.join("Downloads").join("a.js");
+            let judged = judging_config_for(&on, os, &homes, &outside);
+            assert!(matches!(judged, Cow::Borrowed(_)) && !judged.is_dry_run());
+            // Switch off: unchanged.
+            let judged = judging_config_for(&off, os, &homes, &inside);
+            assert!(matches!(judged, Cow::Borrowed(_)) && !judged.is_dry_run());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_mail_folder_name_made_inside_downloads_or_temp_is_not_trusted() {
+        let root = temp_home("lookalike");
+        let home = plain_home("sam");
+        let homes = vec![home.clone()];
+        let on = cfg_in(&root, true);
+        for (os, rel) in mail_rels() {
+            // Bad example: a program makes the mail folder names inside Downloads or Temp.
+            for base in [
+                home.join("Downloads").join("x"),
+                join_rel(&home, &["AppData", "Local", "Temp", "x"]),
+            ] {
+                let fake = join_rel(&base, rel).join("payload.exe");
+                assert!(
+                    in_attachment_folder_for(os, &fake),
+                    "the text filter matches"
+                );
+                let judged = judging_config_for(&on, os, &homes, &fake);
+                assert!(matches!(judged, Cow::Borrowed(_)), "{os:?} {fake:?}");
+                assert!(!judged.is_dry_run(), "usual actions are kept");
+            }
+            // Same names, wrong home: another user's look-alike tree that is not a real home.
+            let other = plain_home("elsewhere").join("deep");
+            let wrong = join_rel(&other, rel).join("a.js");
+            let judged = judging_config_for(&on, os, &homes, &wrong);
+            assert!(matches!(judged, Cow::Borrowed(_)) && !judged.is_dry_run());
+            // Malformed: ".." that leads out of the mail folder is never look-only.
+            let escape = join_rel(&home, rel)
+                .join("..")
+                .join("..")
+                .join("payload.exe");
+            assert!(matches!(
+                judging_config_for(&on, os, &homes, &escape),
+                Cow::Borrowed(_)
+            ));
+            // No homes at all: nothing is look-only.
+            let inside = join_rel(&home, rel).join("a.js");
+            assert!(matches!(
+                judging_config_for(&on, os, &[], &inside),
+                Cow::Borrowed(_)
+            ));
+        }
+        // The real hook: a look-alike tree under this computer's temporary folder is not a real
+        // user's mail folder, so it keeps the usual rules.
         let rel = match MailPlatform::current() {
             MailPlatform::Windows => OUTLOOK,
             MailPlatform::Mac => APPLE_MAIL,
         };
-        let inside = join_rel(&root.join("home"), rel).join("attachment.js");
-        let outside = root.join("home").join("Downloads").join("attachment.js");
+        let fake = join_rel(&root.join("x"), rel).join("payload.exe");
+        let judged = judging_config(&on, &fake);
+        assert!(matches!(judged, Cow::Borrowed(_)) && !judged.is_dry_run());
+        let _ = fs::remove_dir_all(&root);
+    }
 
+    #[test]
+    fn a_mail_folder_another_watch_already_covers_keeps_its_usual_rules() {
+        let root = temp_home("covered");
+        let home = plain_home("sam");
         let on = cfg_in(&root, true);
-        assert!(!on.is_dry_run());
-        assert!(judging_config(&on, &inside).is_dry_run(), "report only");
-        assert!(matches!(judging_config(&on, &outside), Cow::Borrowed(_)));
-        assert!(!judging_config(&on, &outside).is_dry_run());
-
-        let off = cfg_in(&root, false);
-        assert!(matches!(judging_config(&off, &inside), Cow::Borrowed(_)));
-        assert!(!judging_config(&off, &inside).is_dry_run());
+        for (os, rel) in mail_rels() {
+            let inside = join_rel(&home, rel).join("a.js");
+            let homes = || vec![home.clone()];
+            let judged = judging_config_with(&on, os, &inside, homes, || vec![home.clone()]);
+            assert!(matches!(judged, Cow::Borrowed(_)) && !judged.is_dry_run());
+            let elsewhere = || vec![home.join("Downloads")];
+            let judged = judging_config_with(&on, os, &inside, homes, elsewhere);
+            assert!(judged.is_dry_run(), "only folders this feature alone adds");
+        }
+        // With one chosen folder, that folder is the other watch.
+        let mut chosen = cfg_in(&root, true);
+        chosen.watch_dir = Some(home.clone());
+        assert_eq!(other_watched_dirs(&chosen), vec![home.clone()]);
+        // A very long look-alike path is answered quickly and keeps the usual rules.
+        let (os, rel) = mail_rels()[0];
+        let long = join_rel(&home.join("deep/".repeat(20_000)), rel).join("x.js");
+        let started = Instant::now();
+        let homes = vec![home.clone()];
+        assert!(matches!(
+            judging_config_for(&on, os, &homes, &long),
+            Cow::Borrowed(_)
+        ));
+        assert!(started.elapsed().as_secs() < 5);
         let _ = fs::remove_dir_all(&root);
     }
 }

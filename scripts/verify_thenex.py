@@ -293,8 +293,23 @@ def switch(**settings):
     time.sleep(1.5)
 
 
+def wait_for_guard():
+    """The command guard takes whatever runs when it is switched on as already running (reported,
+    not ended): wait until it has looked once, as status.json (beside the event log) shows."""
+    status = EVENTS.parent / "status.json"
+
+    def watching():
+        try:
+            return json.loads(status.read_text(encoding="utf-8")).get("processes_watched", 0) > 0
+        except (OSError, ValueError):
+            return False
+
+    return wait_until(watching, 15.0)
+
+
 def check_lotl(daemon):
     switch(bin_ai=False, process_guard=True)
+    wait_for_guard()
     try:
         return lotl_kill()
     finally:
@@ -506,6 +521,7 @@ def check_work_folder(daemon):
     trusted = nex("--trust-folder", str(project))
     listed = nex("--list-work-folders").stdout
     switch(bin_ai=False, process_guard=True)
+    wait_for_guard()
     try:
         inside = [project / "build_cache.zip", project / "attachment.docm"]
         inside[0].write_bytes(bomb)

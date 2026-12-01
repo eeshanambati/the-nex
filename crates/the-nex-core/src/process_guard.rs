@@ -324,7 +324,10 @@ pub(crate) fn is_work_process(cfg: &AppConfig, sys: &mut System, pid: Pid) -> bo
         next = process.parent();
     }
     // Why a program was not taken for the owner's work, for anyone wondering why it was stopped.
-    logger::info(format!("not from a trusted work folder: {}", why.join("; ")));
+    logger::info(format!(
+        "not from a trusted work folder: {}",
+        why.join("; ")
+    ));
     false
 }
 
@@ -381,7 +384,9 @@ fn why_not_work(cfg: &AppConfig, process: &Process) -> Option<String> {
     let interpreter = crate::startup::base_name(&stem);
     let path = Path::new(script);
     if !own_code(path) || !path.is_file() || !cfg.in_work_folder(path) {
-        return Some(format!("{script} is not a file of the owner's own in a work folder"));
+        return Some(format!(
+            "{script} is not a file of the owner's own in a work folder"
+        ));
     }
     environment_loads_code(cfg, process, interpreter)
         .map(|setting| format!("{setting} makes {shown} load other code first"))

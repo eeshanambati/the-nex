@@ -534,7 +534,7 @@ def check_work_folder(daemon):
     except OSError:
         why = []
     return ok, "trusted: reported, nothing stopped or moved; untrusted: the hidden command was ended" if ok else (
-        f"why={' '.join(why)[-300:]!r} "
+        f"why={' '.join(why)[-520:]!r} "
         f"trust={trusted.returncode} listed={'JarvisStandin' in listed} moved_beside={bool(moved_beside)} "
         f"reported={bool(reported)} kept={kept} spared={work['children']} said={said} "
         f"untrust={untrusted.returncode} ended={again['children']} {trusted.stderr.strip()[:160]}")

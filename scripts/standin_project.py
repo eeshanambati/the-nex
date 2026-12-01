@@ -135,9 +135,13 @@ def run_work(project: Path) -> dict:
     started = time.time()
     notes = write_notes(project)
     results = []
+    # Its programs get only the settings they need, as an app that starts tools should; a shell
+    # given the caller's whole environment may be told to load other code first (BASH_ENV, ENV).
+    keep = ("PATH", "HOME", "LANG", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR")
+    env = {name: value for name, value in os.environ.items() if name.upper() in keep}
     for argv in commands(project):
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        done = subprocess.run(argv, capture_output=True, timeout=60, creationflags=flags)
+        done = subprocess.run(argv, capture_output=True, timeout=60, creationflags=flags, env=env)
         results.append((argv[0], done.returncode))
     edit_startup_entry(project)
     return {"notes": notes, "children": results, "seconds": round(time.time() - started, 2)}

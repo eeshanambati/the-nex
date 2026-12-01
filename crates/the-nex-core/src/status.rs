@@ -133,6 +133,9 @@ pub struct EngineStatus {
     pub known_bad_entries: u64,
     #[serde(default)]
     pub known_bad_created: Option<DateTime<Utc>>,
+    /// sprint F7: signed known-threats list. When an imported list was installed (None otherwise).
+    #[serde(default)]
+    pub known_bad_installed: Option<DateTime<Utc>>,
     pub watched_dirs: Vec<PathBuf>,
     pub canaries: Vec<CanaryStatus>,
     pub quarantine: Vec<QuarantineMeta>,
@@ -190,6 +193,7 @@ pub fn build_status(
         model_path: cfg.model_path.clone(),
         known_bad_entries: cfg.known_bad.len() as u64,
         known_bad_created: cfg.known_bad.created(),
+        known_bad_installed: cfg.known_bad.installed(), // sprint F7
         watched_dirs: telemetry.watched_dirs(),
         canaries: telemetry.canaries(),
         quarantine: quarantine::list_quarantined(cfg).unwrap_or_default(),

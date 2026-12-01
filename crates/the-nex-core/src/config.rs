@@ -72,6 +72,8 @@ Modes:
                             rights)
   --untrust-folder <FOLDER> take a folder off the trusted work folders
   --list-work-folders       print the trusted work folders as JSON
+  --import-list <FILE>      install a newer known-threats list; it must be signed by The Nex's
+                            publisher (needs administrator rights)
   --help                    show this help
 
 Options:
@@ -169,6 +171,8 @@ pub enum Mode {
     /// A project folder to trust (see `skiplist::Places::WorkFolders`).
     TrustFolder(PathBuf),
     UntrustFolder(PathBuf),
+    /// sprint F7: signed known-threats list. Install a signed list file (administrator only).
+    ImportList(PathBuf),
     ListWorkFolders,
     Help,
 }
@@ -284,6 +288,8 @@ where
                 Some(Mode::UntrustFolder(folder))
             }
             "--list-work-folders" => Some(Mode::ListWorkFolders),
+            // sprint F7: signed known-threats list
+            "--import-list" => Some(Mode::ImportList(take_path(&mut iter, "--import-list")?)),
             "--allow-name" => {
                 let name = take_value(&mut iter, "--allow-name")?;
                 allowlist::check_name(&name)?;
@@ -884,6 +890,12 @@ impl AppConfig {
     pub fn load_known_bad(&mut self) -> Result<(), String> {
         let (path, loaded) = match &self.hash_list {
             Some(path) => (path.clone(), KnownBad::load(path)),
+            // sprint F7: signed known-threats list. A list the owner imported (signed with the
+            // publisher's key, checked again here) comes before the one this build shipped with.
+            None if crate::list_signing::is_installed(&self.base_dir) => (
+                self.base_dir.join(crate::list_signing::SIG_FILE_NAME),
+                crate::list_signing::load_installed(&self.base_dir),
+            ),
             None if !known_bad::ships_list() => return Ok(()),
             None => {
                 // Never the working folder: a privileged one-shot scan started from a folder

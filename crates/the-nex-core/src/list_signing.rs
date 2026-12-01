@@ -1,0 +1,547 @@
+//! sprint F7: signed known-threats lists.
+//!
+//! A newer known-threats list reaches the product only as a signed file, imported by an
+//! administrator (`--import-list FILE`). It must be signed with the publisher's Ed25519 key,
+//! whose public half is built into this program from `list_signing.pub`. The signed file is:
+//!   0..8    magic `NEXKBS\x01\0`
+//!   8..72   Ed25519 signature over `DOMAIN || the list's 56-byte header`
+//!   72..    the list itself, exactly as `known_bad.rs` describes it
+//! The header holds the entry count, the created time and the SHA-256 of the body, and the
+//! loader checks the exact length and that checksum, so signing the header covers the list.
+//!
+//! An imported list is kept in the data folder (only an administrator can write there) as
+//! `known_bad-<first 16 hex of its checksum>.bin`, next to `known_bad.sig.json`, which names it
+//! and holds its signature and the time it was installed. Replacing that small file is the one
+//! switch-over step, so a refused or interrupted import leaves the previous list in use.
+//!
+//! The committed key is `none`: until the publisher makes a key pair (docs/features/F7.md),
+//! every list is refused and the known-threats check stays "not active yet".
+
+use crate::config::{self, AppConfig};
+use crate::known_bad::KnownBad;
+use crate::quarantine;
+use chrono::{DateTime, TimeZone, Utc};
+use ed25519_compact::{PublicKey, Signature};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+
+pub const SIGNED_MAGIC: [u8; 8] = *b"NEXKBS\x01\0";
+pub const SIG_FILE_NAME: &str = "known_bad.sig.json";
+/// A fixed label in front of what is signed, so a signature made for anything else never fits.
+const DOMAIN: &[u8] = b"the-nex known-threats list v1\0";
+const LIST_HEADER_LEN: usize = 56;
+const SIGNATURE_LEN: usize = 64;
+const SIGNED_HEADER_LEN: usize = 8 + SIGNATURE_LEN;
+/// About four million entries; anything larger is not one of ours.
+pub const MAX_SIGNED_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_RECORD_BYTES: u64 = 4096;
+const STAGING_NAME: &str = "known_bad.import.tmp";
+
+/// The publisher's public key as 64 hex characters, or `none` (the committed placeholder: no
+/// list is accepted until the publisher generates a key pair and puts the public half here).
+const PRODUCTION_KEY: &str = include_str!("../list_signing.pub");
+
+pub type PublicKeyBytes = [u8; 32];
+
+/// The built-in production key; `None` while the placeholder is in place.
+pub fn production_key() -> Option<PublicKeyBytes> {
+    from_hex::<32>(PRODUCTION_KEY)
+}
+
+fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    let text = text.trim();
+    if text.len() != N * 2 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0u8; N];
+    for (byte, pair) in out.iter_mut().zip(text.as_bytes().chunks(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(out)
+}
+
+fn signed_message(header: &[u8]) -> Vec<u8> {
+    let mut message = Vec::with_capacity(DOMAIN.len() + header.len());
+    message.extend_from_slice(DOMAIN);
+    message.extend_from_slice(header);
+    message
+}
+
+/// Checks the signature of a list header against one key.
+pub fn verify_header(
+    header: &[u8],
+    signature: &[u8; SIGNATURE_LEN],
+    key: &PublicKeyBytes,
+) -> Result<(), String> {
+    PublicKey::new(*key)
+        .verify(signed_message(header), &Signature::new(*signature))
+        .map_err(|_| {
+            "it is not signed by The Nex's publisher, or it was changed after signing".to_string()
+        })
+}
+
+/// The saved record of the imported list (`known_bad.sig.json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledList {
+    /// File name of the list in the data folder.
+    pub file: String,
+    /// Ed25519 signature over the list header, hex.
+    pub signature: String,
+    /// When the list was installed on this computer.
+    pub installed: DateTime<Utc>,
+}
+
+/// True when the data folder holds an imported list (it still has to pass every check).
+pub fn is_installed(base_dir: &Path) -> bool {
+    base_dir.join(SIG_FILE_NAME).is_file()
+}
+
+/// The imported list in `base_dir`, checked against the built-in key.
+pub fn load_installed(base_dir: &Path) -> Result<KnownBad, String> {
+    let key = production_key()
+        .ok_or("this build has no list-signing key yet, so it accepts no imported list")?;
+    load_installed_with(base_dir, &key)
+}
+
+/// The imported list in `base_dir`, checked against `key`: the record, the file it names, the
+/// list's own checks (`KnownBad::load`) and the signature. Anything off refuses the whole list.
+pub fn load_installed_with(base_dir: &Path, key: &PublicKeyBytes) -> Result<KnownBad, String> {
+    let record_path = base_dir.join(SIG_FILE_NAME);
+    let bytes = read_capped(&record_path, MAX_RECORD_BYTES)?;
+    let record: InstalledList =
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", record_path.display()))?;
+    if !is_list_file_name(&record.file) {
+        return Err(format!(
+            "{}: names an unexpected file",
+            record_path.display()
+        ));
+    }
+    let signature = from_hex::<SIGNATURE_LEN>(&record.signature)
+        .ok_or_else(|| format!("{}: the signature is malformed", record_path.display()))?;
+    let mut list = KnownBad::load(&base_dir.join(&record.file))?;
+    verify_header(&list.header(), &signature, key)?;
+    list.set_installed(record.installed);
+    Ok(list)
+}
+
+/// `known_bad-` + 16 lowercase hex + `.bin`, so the record can never point anywhere else.
+fn is_list_file_name(name: &str) -> bool {
+    name.strip_prefix("known_bad-")
+        .and_then(|rest| rest.strip_suffix(".bin"))
+        .is_some_and(|hex| {
+            hex.len() == 16
+                && hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+}
+
+fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, String> {
+    let file = quarantine::open_nofollow(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let len = file
+        .metadata()
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .len();
+    if len > cap {
+        return Err(format!(
+            "{} is too large to be a threat list ({len} bytes)",
+            path.display()
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(cap + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() as u64 > cap {
+        return Err(format!(
+            "{} grew past the size limit while being read",
+            path.display()
+        ));
+    }
+    Ok(bytes)
+}
+
+fn refused(why: String) -> String {
+    format!("Refused: {why}. Your current threat list keeps working.")
+}
+
+fn day(created: u64) -> String {
+    i64::try_from(created)
+        .ok()
+        .and_then(|secs| Utc.timestamp_opt(secs, 0).single())
+        .map(|d| d.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| "an unknown date".to_string())
+}
+
+/// "3 known threats, list made 2026-11-18"
+pub fn plain_summary(list: &KnownBad) -> String {
+    let noun = if list.len() == 1 {
+        "known threat"
+    } else {
+        "known threats"
+    };
+    format!(
+        "{} {noun}, list made {}",
+        list.len(),
+        day(list.created_secs())
+    )
+}
+
+/// `--import-list`: checks a signed list against the built-in key and installs it. The caller
+/// has administrator approval and has loaded the current list into `cfg` (if there is one).
+pub fn import(cfg: &AppConfig, signed_file: &Path) -> Result<String, String> {
+    let key = production_key().ok_or_else(|| {
+        "Refused: this copy of The Nex has no list-signing key built in yet, so it cannot accept \
+         any threat list. Nothing was changed."
+            .to_string()
+    })?;
+    import_with_key(cfg, signed_file, &key, Utc::now())
+}
+
+/// `import` with the key and the clock given (tests use a test-only key).
+pub fn import_with_key(
+    cfg: &AppConfig,
+    signed_file: &Path,
+    key: &PublicKeyBytes,
+    now: DateTime<Utc>,
+) -> Result<String, String> {
+    let bytes = read_capped(signed_file, MAX_SIGNED_BYTES).map_err(refused)?;
+    if bytes.len() < SIGNED_HEADER_LEN + LIST_HEADER_LEN || bytes[..8] != SIGNED_MAGIC {
+        return Err(refused(
+            "this is not a signed threat list file, or it is cut short".to_string(),
+        ));
+    }
+    let mut signature = [0u8; SIGNATURE_LEN];
+    signature.copy_from_slice(&bytes[8..SIGNED_HEADER_LEN]);
+    fs::create_dir_all(&cfg.base_dir)
+        .map_err(|e| refused(format!("cannot use the data folder: {e}")))?;
+    let staging = cfg.base_dir.join(STAGING_NAME);
+    fs::write(&staging, &bytes[SIGNED_HEADER_LEN..])
+        .map_err(|e| refused(format!("cannot write to the data folder: {e}")))?;
+    let staged = KnownBad::load(&staging)
+        .map_err(|e| format!("the list is damaged or incomplete ({e})"))
+        .and_then(|list| verify_header(&list.header(), &signature, key).map(|()| list));
+    let list = match staged {
+        Ok(list) => list,
+        Err(e) => {
+            let _ = fs::remove_file(&staging);
+            return Err(refused(e));
+        }
+    };
+    let summary = plain_summary(&list);
+    let checksum = *list.checksum();
+    let created = list.created_secs();
+    // Unmapped before the file is renamed or removed (Windows refuses either on a mapped file).
+    drop(list);
+
+    let previous = current_list(cfg, key);
+    if let Some((current_checksum, current_created, _)) = &previous {
+        let problem = if *current_checksum == checksum {
+            Some(Ok(format!(
+                "This threat list is already installed ({summary})."
+            )))
+        } else if created <= *current_created {
+            Some(Err(refused(format!(
+                "this list (made {}) is not newer than the one installed (made {})",
+                day(created),
+                day(*current_created)
+            ))))
+        } else {
+            None
+        };
+        if let Some(outcome) = problem {
+            let _ = fs::remove_file(&staging);
+            return outcome;
+        }
+    }
+
+    let file = format!("known_bad-{}.bin", &quarantine::to_hex(&checksum)[..16]);
+    if let Err(e) = fs::rename(&staging, cfg.base_dir.join(&file)) {
+        let _ = fs::remove_file(&staging);
+        return Err(refused(format!("cannot install it: {e}")));
+    }
+    let record = InstalledList {
+        file: file.clone(),
+        signature: quarantine::to_hex(&signature),
+        installed: now,
+    };
+    let body = serde_json::to_vec_pretty(&record).map_err(|e| refused(e.to_string()))?;
+    config::write_atomic(&cfg.base_dir.join(SIG_FILE_NAME), &body)
+        .map_err(|e| refused(format!("cannot save it: {e}")))?;
+    // The list it replaced is The Nex's own file; best effort (a running service may still
+    // have it open, and then it stays until the next import).
+    if let Some((_, _, Some(old_file))) = previous {
+        if old_file != file {
+            let _ = fs::remove_file(cfg.base_dir.join(old_file));
+        }
+    }
+    Ok(format!(
+        "Installed: {summary}. The background protection starts using it the next time it \
+         starts."
+    ))
+}
+
+/// Checksum, created time and (for an imported list) file name of the list in use now: the
+/// imported one when it passes its checks, else the one loaded into `cfg`.
+fn current_list(cfg: &AppConfig, key: &PublicKeyBytes) -> Option<([u8; 32], u64, Option<String>)> {
+    if let Ok(list) = load_installed_with(&cfg.base_dir, key) {
+        let file = fs::read(cfg.base_dir.join(SIG_FILE_NAME))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<InstalledList>(&bytes).ok())
+            .map(|record| record.file);
+        return Some((*list.checksum(), list.created_secs(), file));
+    }
+    (!cfg.known_bad.is_empty()).then(|| {
+        (
+            *cfg.known_bad.checksum(),
+            cfg.known_bad.created_secs(),
+            None,
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::known_bad::{self, Digest32};
+    use ed25519_compact::{KeyPair, Seed};
+    use std::path::PathBuf;
+
+    /// TEST ONLY: the seed (private half) of a throw-away key pair for these tests. The product
+    /// never accepts this key: real lists are checked against `list_signing.pub` only.
+    const TEST_ONLY_SEED: [u8; 32] = [0x42; 32];
+    /// TEST ONLY: a second key, standing in for anyone who is not the publisher.
+    const OTHER_TEST_SEED: [u8; 32] = [0x17; 32];
+
+    fn key(seed: [u8; 32]) -> KeyPair {
+        KeyPair::from_seed(Seed::new(seed))
+    }
+
+    fn public(seed: [u8; 32]) -> PublicKeyBytes {
+        *key(seed).pk
+    }
+
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("thenex-ls-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn list_bytes(dir: &Path, digests: &[Digest32], created: u64) -> Vec<u8> {
+        let path = dir.join("plain.bin");
+        known_bad::write_list(&path, digests, created).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        bytes
+    }
+
+    fn sign(list: &[u8], seed: [u8; 32]) -> Vec<u8> {
+        let signature = key(seed)
+            .sk
+            .sign(signed_message(&list[..LIST_HEADER_LEN]), None);
+        let mut out = SIGNED_MAGIC.to_vec();
+        out.extend_from_slice(&*signature);
+        out.extend_from_slice(list);
+        out
+    }
+
+    fn put(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn harmless_digest(dir: &Path, name: &str) -> (PathBuf, Digest32) {
+        let path = put(
+            dir,
+            name,
+            format!("harmless stand-in file {name}").as_bytes(),
+        );
+        let digest = known_bad::hash_file(&path, 1024).unwrap();
+        (path, digest)
+    }
+
+    #[test]
+    fn a_signed_list_is_imported_and_catches_the_listed_file() {
+        let dir = temp("import");
+        let cfg = AppConfig::for_base_dir(&dir.join("data"));
+        let (_, listed) = harmless_digest(&dir, "listed.txt");
+        let (_, clean) = harmless_digest(&dir, "clean.txt");
+        let signed = put(
+            &dir,
+            "update.nexlist",
+            &sign(&list_bytes(&dir, &[listed], 1_795_000_000), TEST_ONLY_SEED),
+        );
+        let now = Utc.timestamp_opt(1_795_100_000, 0).single().unwrap();
+        let message = import_with_key(&cfg, &signed, &public(TEST_ONLY_SEED), now).unwrap();
+        assert_eq!(
+            message,
+            "Installed: 1 known threat, list made 2026-11-18. The background protection starts \
+             using it the next time it starts."
+        );
+        let list = load_installed_with(&cfg.base_dir, &public(TEST_ONLY_SEED)).unwrap();
+        assert!(list.contains(&listed));
+        assert!(!list.contains(&clean));
+        assert_eq!(list.installed(), Some(now));
+        assert!(!cfg.base_dir.join(STAGING_NAME).exists());
+        // Importing the same list again changes nothing.
+        let again = import_with_key(&cfg, &signed, &public(TEST_ONLY_SEED), now).unwrap();
+        assert!(
+            again.starts_with("This threat list is already installed"),
+            "{again}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_product_never_accepts_the_test_key() {
+        let dir = temp("product");
+        let mut cfg = AppConfig::for_base_dir(&dir.join("data"));
+        let (_, listed) = harmless_digest(&dir, "listed.txt");
+        let signed = put(
+            &dir,
+            "update.nexlist",
+            &sign(&list_bytes(&dir, &[listed], 1_795_000_000), TEST_ONLY_SEED),
+        );
+        import_with_key(&cfg, &signed, &public(TEST_ONLY_SEED), Utc::now()).unwrap();
+        let pin = PRODUCTION_KEY.trim();
+        assert!(pin.eq_ignore_ascii_case("none") || pin.len() == 64, "{pin}");
+        assert_ne!(production_key(), Some(public(TEST_ONLY_SEED)));
+        // The service's own loader checks against the built-in key only.
+        assert!(load_installed(&cfg.base_dir).is_err());
+        assert!(cfg.load_known_bad().is_err());
+        assert!(cfg.known_bad.is_empty());
+        if production_key().is_none() {
+            let err = import(&cfg, &signed).unwrap_err();
+            assert!(err.contains("no list-signing key"), "{err}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tampered_old_and_truncated_lists_are_refused_and_the_good_one_keeps_working() {
+        let dir = temp("refuse");
+        let cfg = AppConfig::for_base_dir(&dir.join("data"));
+        let test_key = public(TEST_ONLY_SEED);
+        let (_, first) = harmless_digest(&dir, "first.txt");
+        let (_, second) = harmless_digest(&dir, "second.txt");
+        let good = list_bytes(&dir, &[first], 1_795_000_000);
+        let good_file = put(&dir, "good.nexlist", &sign(&good, TEST_ONLY_SEED));
+        import_with_key(&cfg, &good_file, &test_key, Utc::now()).unwrap();
+
+        let newer = list_bytes(&dir, &[first, second], 1_796_000_000);
+        let newer_signed = sign(&newer, TEST_ONLY_SEED);
+        let still_good = || {
+            let list = load_installed_with(&cfg.base_dir, &test_key).unwrap();
+            assert!(list.contains(&first) && !list.contains(&second));
+            assert!(!cfg.base_dir.join(STAGING_NAME).exists());
+        };
+        let refuse = |bytes: &[u8], why: &str| {
+            let path = put(&dir, "attempt.nexlist", bytes);
+            let err = import_with_key(&cfg, &path, &test_key, Utc::now()).expect_err(why);
+            assert!(err.starts_with("Refused: "), "{why}: {err}");
+            assert!(
+                err.ends_with("Your current threat list keeps working."),
+                "{why}"
+            );
+            still_good();
+        };
+
+        let mut flipped = newer_signed.clone();
+        let last = flipped.len() - 1;
+        flipped[last] ^= 0x01;
+        refuse(&flipped, "a flipped bit in the body");
+
+        // Another valid list under the newer list's signature: only the signature catches it.
+        let mut swapped = newer_signed[..SIGNED_HEADER_LEN].to_vec();
+        swapped.extend_from_slice(&list_bytes(&dir, &[second], 1_796_000_000));
+        refuse(&swapped, "a different list under a copied signature");
+
+        refuse(&sign(&newer, OTHER_TEST_SEED), "signed by someone else");
+        let mut bad_signature = newer_signed.clone();
+        bad_signature[20] ^= 0x80;
+        refuse(&bad_signature, "a damaged signature");
+
+        refuse(
+            &sign(&list_bytes(&dir, &[second], 1_794_000_000), TEST_ONLY_SEED),
+            "older than the installed list",
+        );
+        refuse(
+            &sign(&list_bytes(&dir, &[second], 1_795_000_000), TEST_ONLY_SEED),
+            "the same date as the installed list but different content",
+        );
+
+        refuse(
+            &newer_signed[..newer_signed.len() - 1],
+            "cut short by a byte",
+        );
+        refuse(&newer_signed[..newer_signed.len() - 16], "an entry missing");
+        refuse(&newer_signed[..40], "cut inside the signature");
+        refuse(&newer, "a plain list without a signature");
+        refuse(b"", "an empty file");
+        refuse(&[0xFF; 300], "random bytes");
+
+        // The newer list itself is accepted, and replaces the old one.
+        let newer_file = put(&dir, "newer.nexlist", &newer_signed);
+        import_with_key(&cfg, &newer_file, &test_key, Utc::now()).unwrap();
+        let list = load_installed_with(&cfg.base_dir, &test_key).unwrap();
+        assert!(list.contains(&first) && list.contains(&second));
+        assert_eq!(list.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn huge_and_malformed_inputs_are_refused() {
+        let dir = temp("huge");
+        let cfg = AppConfig::for_base_dir(&dir.join("data"));
+        let test_key = public(TEST_ONLY_SEED);
+        let huge = dir.join("huge.nexlist");
+        fs::File::create(&huge)
+            .unwrap()
+            .set_len(MAX_SIGNED_BYTES + 1)
+            .unwrap();
+        let err = import_with_key(&cfg, &huge, &test_key, Utc::now()).unwrap_err();
+        assert!(err.contains("too large"), "{err}");
+        assert!(import_with_key(&cfg, &dir.join("missing"), &test_key, Utc::now()).is_err());
+
+        // A damaged or misleading record of the installed list refuses the list.
+        let (_, listed) = harmless_digest(&dir, "listed.txt");
+        let good = put(
+            &dir,
+            "good.nexlist",
+            &sign(&list_bytes(&dir, &[listed], 1_795_000_000), TEST_ONLY_SEED),
+        );
+        import_with_key(&cfg, &good, &test_key, Utc::now()).unwrap();
+        let record_path = cfg.base_dir.join(SIG_FILE_NAME);
+        let record = fs::read_to_string(&record_path).unwrap();
+        for broken in [
+            "not json".to_string(),
+            record.replace("known_bad-", "../known_bad-"),
+            record.replace("\"signature\": \"", "\"signature\": \"00"),
+        ] {
+            fs::write(&record_path, &broken).unwrap();
+            assert!(
+                load_installed_with(&cfg.base_dir, &test_key).is_err(),
+                "{broken}"
+            );
+        }
+        fs::write(&record_path, &record).unwrap();
+        assert!(load_installed_with(&cfg.base_dir, &test_key).is_ok());
+
+        assert!(from_hex::<2>("+f00").is_none());
+        assert_eq!(from_hex::<2>("0aFf"), Some([0x0a, 0xff]));
+        assert!(is_list_file_name("known_bad-0123456789abcdef.bin"));
+        for name in [
+            "known_bad.bin",
+            "known_bad-0123456789ABCDEF.bin",
+            "../x.bin",
+            "",
+        ] {
+            assert!(!is_list_file_name(name), "{name}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

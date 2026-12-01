@@ -53,6 +53,7 @@ fn main() -> ExitCode {
             ["No longer trusted", "Not trusted"],
         ),
         Mode::ListWorkFolders => list_work_folders(&args),
+        Mode::ImportList(path) => import_list(path, &args), // sprint F7
         Mode::Set(engine, enabled) => update_settings(&args, |t| t.set(*engine, *enabled)),
         Mode::SetSchedule(schedule) => update_settings(&args, |t| t.scan_schedule = *schedule),
         Mode::QuickScan => scan(&args, engine::ScanKind::Quick),
@@ -134,6 +135,21 @@ fn restored(id: &str, result: std::io::Result<QuarantineMeta>, cfg: &AppConfig) 
             ExitCode::FAILURE
         }
     }
+}
+
+/// sprint F7: signed known-threats list. Installs a newer list only with administrator approval
+/// (the same rule as --allow); the list itself must carry the publisher's signature.
+fn import_list(path: &Path, args: &CliArgs) -> ExitCode {
+    if !config::running_privileged() {
+        eprintln!(
+            "error: installing a threat list needs administrator approval. Run it again as              administrator (Windows) or with sudo (Mac). Nothing was changed."
+        );
+        return ExitCode::FAILURE;
+    }
+    let mut cfg = cli_config(args);
+    // The list in use now, so an older one is refused; a damaged one is simply replaced.
+    let _ = cfg.load_known_bad();
+    report(the_nex_core::list_signing::import(&cfg, path))
 }
 
 /// A config that knows the known-malware list, so a listed hash can never be allowed. If the

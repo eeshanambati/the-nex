@@ -387,6 +387,14 @@ def select_only(collection):
     bpy.context.view_layer.objects.active = collection.objects[0]
 
 
+def park_names(collection, prefix):
+    """Renames an exported wearable's objects and meshes out of the way (see main)."""
+    for obj in collection.objects:
+        if obj.data is not None and obj.data.users == 1:
+            obj.data.name = f"{prefix}/{obj.data.name}"
+        obj.name = f"{prefix}/{obj.name}"
+
+
 def export_glb(collection, path):
     select_only(collection)
     bpy.ops.export_scene.gltf(
@@ -494,11 +502,19 @@ def main():
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     materials = make_materials()
-    built = {"ring": build_ring(materials), "bracelet": build_bracelet(materials), "clothing_tag": build_tag(materials)}
+    builders = {"ring": build_ring, "bracelet": build_bracelet, "clothing_tag": build_tag}
 
-    for name, collection in built.items():
+    # Blender names are unique per file, so a second "Sensor_0" would come out as "Sensor_0.001"
+    # and the viewer (which looks for exactly Sensor_0..Sensor_2) would not find it. Each wearable
+    # is therefore exported straight after it is built, and its names are then parked under a
+    # prefix so the next one gets the plain names again.
+    built = {}
+    for name, build in builders.items():
+        collection = build(materials)
         export_glb(collection, os.path.join(out, f"{name}.glb"))
         print(f"exported {name}.glb", flush=True)
+        park_names(collection, name)
+        built[name] = collection
 
     if not args.no_render:
         camera = setup_render(720, 540)

@@ -248,7 +248,8 @@ fn set_logs_one_protection_changed_event_per_real_change() {
         "{}",
         events[0].details
     );
-    assert!(events[0].details.contains("changed_by=command_line"));
+    assert!(events[0].details.contains("Changed by the-nex command"));
+    assert!(!events[0].details.contains("changed_by"));
 }
 
 #[test]

@@ -101,13 +101,16 @@ fn fingerprint(path: &Path) -> String {
     }
 }
 
-fn shown_fingerprint(fp: &str) -> String {
+/// A plain description of a file's state; `saved` is true for the state The Nex saved, so a
+/// file with different contents reads "as The Nex saved it -> new contents" (no hex codes).
+fn shown_fingerprint(fp: &str, saved: bool) -> String {
     match fp {
         MISSING => "not there".to_string(),
         UNREADABLE => "could not be read".to_string(),
         _ => match fp.strip_prefix("size:") {
-            Some(size) => format!("too big to fingerprint ({size} bytes)"),
-            None => format!("fingerprint {}", fp.get(..12).unwrap_or(fp)),
+            Some(size) => format!("too big to check ({size} bytes)"),
+            None if saved => "as The Nex saved it".to_string(),
+            None => "new contents".to_string(),
         },
     }
 }
@@ -176,9 +179,8 @@ fn log_change(cfg: &AppConfig, what: &str, old: &str, new: &str, who: Who) -> bo
         what,
         action,
         format!(
-            "{what}: {old} -> {new}. Changed by {}. Nothing was changed back. (changed_by={})",
-            who.plain(),
-            who.code()
+            "{what}: {old} -> {new}. Changed by {}. Nothing was changed back.",
+            who.plain()
         ),
     );
     // A change the person made is a record, not an alarm; only a tamper alert notifies.
@@ -262,7 +264,7 @@ pub fn check_on_disk(cfg: &AppConfig) -> usize {
                     continue;
                 };
                 if old != new {
-                    let (was, is) = (shown_fingerprint(old), shown_fingerprint(new));
+                    let (was, is) = (shown_fingerprint(old, true), shown_fingerprint(new, false));
                     alerts += usize::from(log_change(cfg, what, &was, &is, Who::OnDisk));
                 }
             }
@@ -349,7 +351,7 @@ mod tests {
             "{}",
             events[0].details
         );
-        assert!(events[0].details.contains("changed_by=app"));
+        assert!(events[0].details.contains("Changed by you, in the app."));
         assert_eq!(events[0].severity, Severity::Low);
         assert!(events[0].quiet && !events[0].is_alert());
         // Changed through The Nex: the start-up check finds nothing to report.
@@ -384,7 +386,7 @@ mod tests {
         let events = changes(&cfg);
         assert_eq!(events.len(), 4, "{events:#?}");
         assert_eq!(events[0].target, "Look-only mode");
-        assert!(events[0].details.contains("changed_by=command_line"));
+        assert!(events[0].details.contains(Who::CommandLine.plain()));
         assert_eq!(events[2].target, "Background protection");
         assert!(events[2].details.contains("running -> stopped"));
         assert!(events[3].details.contains("stopped -> running"));
@@ -412,7 +414,14 @@ mod tests {
         assert_eq!(events[0].target, "Settings");
         assert_eq!(events[0].severity, Severity::Medium);
         assert!(events[0].is_alert());
-        assert!(events[0].details.contains("changed_by=on_disk"));
+        assert!(events[0].details.contains(Who::OnDisk.plain()));
+        assert!(
+            events[0]
+                .details
+                .contains("as The Nex saved it -> new contents"),
+            "{}",
+            events[0].details
+        );
         // Reported once, not at every start.
         assert_eq!(check_on_disk(&cfg), 0);
         // A protected list deleted on disk is reported too.
@@ -497,10 +506,45 @@ mod tests {
             setting_name("usb_check_enabled"),
             "Setting usb check enabled"
         );
-        assert_eq!(shown_fingerprint(MISSING), "not there");
+        assert_eq!(shown_fingerprint(MISSING, true), "not there");
         assert_eq!(
-            shown_fingerprint(&"a".repeat(64)),
-            format!("fingerprint {}", "a".repeat(12))
+            shown_fingerprint(&"a".repeat(64), true),
+            "as The Nex saved it"
         );
+        assert_eq!(shown_fingerprint(&"a".repeat(64), false), "new contents");
+        // No hex code and no internal names in what the person reads.
+        let (root, cfg) = temp_cfg("plain");
+        RuntimeToggles::default().save(&cfg.settings_file).unwrap();
+        assert_eq!(check_on_disk(&cfg), 0);
+        fs::write(&cfg.settings_file, b"{}").unwrap();
+        assert_eq!(check_on_disk(&cfg), 1);
+        let events = changes(&cfg);
+        let details = &events[0].details;
+        assert!(!details.contains("changed_by"), "{details}");
+        assert!(!details.contains("fingerprint"), "{details}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_tamper_alert_does_not_raise_the_threat_count() {
+        let (root, cfg) = temp_cfg("count");
+        RuntimeToggles::default().save(&cfg.settings_file).unwrap();
+        assert_eq!(check_on_disk(&cfg), 0);
+        // The counter is shared by every test in this process and other tests may add to it at
+        // the same moment, so try a few rounds: one round with no growth shows it is kept out.
+        let mut kept_out = false;
+        for round in 0..20 {
+            let mut toggles = RuntimeToggles::default();
+            toggles.set(Engine::ProcessGuard, round % 2 == 1);
+            fs::write(&cfg.settings_file, serde_json::to_vec(&toggles).unwrap()).unwrap();
+            let before = quarantine::threat_events_recorded();
+            assert_eq!(check_on_disk(&cfg), 1, "round {round}");
+            if quarantine::threat_events_recorded() == before {
+                kept_out = true;
+                break;
+            }
+        }
+        assert!(kept_out, "every tamper alert raised the threat count");
+        let _ = fs::remove_dir_all(&root);
     }
 }

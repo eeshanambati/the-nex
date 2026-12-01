@@ -255,7 +255,10 @@ pub fn record_event(cfg: &AppConfig, event: ThreatEvent) {
     if event.severity == Severity::Low {
         logger::info(summary);
     } else {
-        THREAT_EVENTS.fetch_add(1, Ordering::Relaxed);
+        // sprint F15: Protection changed (a tamper alert is not a threat found)
+        if event.threat_type != crate::protection_events::EVENT {
+            THREAT_EVENTS.fetch_add(1, Ordering::Relaxed);
+        }
         logger::warn(summary);
     }
     if let Err(e) = append_event(cfg, &event) {

@@ -168,7 +168,11 @@ fn tally(mut reader: impl BufRead, start: DateTime<Utc>, end: DateTime<Utc>) -> 
             continue;
         }
         out.events += 1;
-        if event.severity != Severity::Low && !is_scan_summary(&event.threat_type) {
+        // sprint F15: Protection changed (a tamper alert is not a threat found)
+        if event.severity != Severity::Low
+            && !is_scan_summary(&event.threat_type)
+            && event.threat_type != the_nex_core::protection_events::EVENT
+        {
             out.threats += 1;
         }
         bump(&mut out.by_type, &event.threat_type);
@@ -1214,6 +1218,20 @@ mod tests {
         let page = render_with(&t, Vec::new(), false);
         assert!(page.contains("1 line(s) of it could not be read"));
         assert!(!page.contains("covers the whole range"));
+    }
+
+    // sprint F15: Protection changed
+    #[test]
+    fn a_tamper_alert_is_not_counted_as_a_threat() {
+        let day = 86_400_000;
+        let log = line(
+            day,
+            the_nex_core::protection_events::EVENT,
+            Severity::Medium,
+            "Changed outside The Nex",
+        );
+        let t = tally(log.as_bytes(), at(0), at(2 * day)).unwrap();
+        assert_eq!((t.events, t.threats), (1, 0));
     }
 
     #[test]

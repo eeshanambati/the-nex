@@ -528,7 +528,13 @@ def check_work_folder(daemon):
         shutil.rmtree(project, ignore_errors=True)
     ok = (trusted.returncode == 0 and "JarvisStandin" in listed and bool(moved_beside) and bool(reported)
           and kept and spared and said and untrusted.returncode == 0 and ended)
+    try:  # the engine's own words on why a program was not taken for the owner's work
+        why = [line for line in DAEMON_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+               if "not from a trusted work folder" in line][-1:]
+    except OSError:
+        why = []
     return ok, "trusted: reported, nothing stopped or moved; untrusted: the hidden command was ended" if ok else (
+        f"why={' '.join(why)[-300:]!r} "
         f"trust={trusted.returncode} listed={'JarvisStandin' in listed} moved_beside={bool(moved_beside)} "
         f"reported={bool(reported)} kept={kept} spared={work['children']} said={said} "
         f"untrust={untrusted.returncode} ended={again['children']} {trusted.stderr.strip()[:160]}")

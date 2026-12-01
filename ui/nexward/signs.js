@@ -1,9 +1,9 @@
-// AegisMesh sign and expression recogniser. Pure functions over landmark data from the on-device
-// vision models; no DOM, no network. Works in the console page (window.AegisSigns) and in Node
+// NexWard sign and expression recogniser. Pure functions over landmark data from the on-device
+// vision models; no DOM, no network. Works in the console page (window.NexWardSigns) and in Node
 // (scripts/test_signs.js).
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.AegisSigns = factory();
+  else root.NexWardSigns = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 

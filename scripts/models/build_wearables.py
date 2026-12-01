@@ -1,10 +1,10 @@
-"""Builds the AegisMesh wearable models (ring, bracelet, clothing tag) in Blender, exports one
+"""Builds the NexWard wearable models (ring, bracelet, clothing tag) in Blender, exports one
 GLB per wearable for the console's 3D viewer and renders a transparent product shot of each.
 
 Run headless from the repository root:
 
     "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b --factory-startup ^
-        --python scripts/models/build_wearables.py -- --out ui/aegismesh/models
+        --python scripts/models/build_wearables.py -- --out ui/nexward/models
 
 Units are centimetres (1 Blender unit = 1 cm); the viewer rescales each model to fit.
 Every wearable carries three LED dots named Sensor_0..Sensor_2: the console lights them one
@@ -311,7 +311,7 @@ def build_tag(m):
         border = finish(bm, f"Border_{'T' if z0 > 0 else 'B'}", col, m["Thread"])
         border.location = (x0, front - 0.004, z0)
 
-    # Woven AegisMesh shield, in the brand colour.
+    # Woven NexWard shield, in the brand colour.
     scale, cx, cz = 0.04, -1.42, 0.0
 
     def to_tag(p):
@@ -361,7 +361,7 @@ def build_tag(m):
         bend_bake(obj)
         return obj
 
-    text("Wordmark", "AEGISMESH", 0.3, 0.12, 0.16, m["Thread"])
+    text("Wordmark", "NEXWARD", 0.3, 0.12, 0.16, m["Thread"])
     text("Caption", "SILENT SOS · TAP x3", 0.13, 0.12, -0.24, m["Weave"], 1.2)
 
     # The tap sensor sits under the fabric: a soft dome with three LED dots on it.
@@ -400,7 +400,7 @@ def export_glb(collection, path):
         export_lights=False,
         export_animations=False,
         export_extras=False,
-        export_copyright="The Nex / AegisMesh",
+        export_copyright="The Nex / NexWard",
     )
 
 

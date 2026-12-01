@@ -8,7 +8,7 @@ on a near-black tile with a slight top-to-bottom gradient. From 64 px up the til
 macOS icon grid (824 of 1024, so it sits level with other apps in the Dock); smaller sizes
 keep a thin margin and thicker strokes so 16 px stays legible. The .icns carries every size up
 to 1024 px. The default run also writes tray-template.png (44x44, black glyph on transparent,
-for macOS template images). With --variant aegismesh it writes the AegisMesh shield on a matte
+for macOS template images). With --variant nexward it writes the NexWard shield on a matte
 #0A0B0D tile, unchanged. Edges are anti-aliased with exact horizontal coverage per scanline;
 shapes of one colour are unioned (max coverage) and colours are painted in order.
 """
@@ -92,15 +92,15 @@ VARIANTS = {
         ICO_SIZES + (512, 1024),
         thenex_inset,
     ),
-    "aegismesh": (
-        ROOT / "crates" / "aegismesh-gui" / "icons",
+    "nexward": (
+        ROOT / "crates" / "nexward-gui" / "icons",
         lambda size: SHIELD_GROUPS,
         BACKGROUND,
         ICO_SIZES,
         lambda size: 0.0,
     ),
 }
-GLYPH_SCALE = {"thenex": THENEX_GLYPH_SCALE, "aegismesh": 1.0}
+GLYPH_SCALE = {"thenex": THENEX_GLYPH_SCALE, "nexward": 1.0}
 
 
 def polygon_spans(polygons, y):

@@ -1174,7 +1174,7 @@ async fn uninstall_service() -> Result<String, String> {
     .await
 }
 
-/// Camera permission for the AegisMesh page: "granted", "denied" or "restricted".
+/// Camera permission for the NexWard page: "granted", "denied" or "restricted".
 /// Shows the macOS camera popup if the user has not answered it yet.
 #[tauri::command]
 async fn camera_access() -> Result<String, String> {
@@ -1252,11 +1252,11 @@ async fn open_report_page(kind: String) -> Result<(), String> {
     blocking(move || open_in_browser(&url)).await
 }
 
-/// The embedded AegisMesh console (ui/aegismesh) calls this through the parent window.
-/// Every operation is a local, in-memory simulation in aegismesh-core.
+/// The embedded NexWard console (ui/nexward) calls this through the parent window.
+/// Every operation is a local, in-memory simulation in nexward-core.
 #[tauri::command]
-async fn aegismesh(op: String, request: serde_json::Value) -> Result<serde_json::Value, String> {
-    aegismesh_core::console::handle(&op, &request)
+async fn nexward(op: String, request: serde_json::Value) -> Result<serde_json::Value, String> {
+    nexward_core::console::handle(&op, &request)
 }
 
 fn main() {
@@ -1310,7 +1310,7 @@ fn main() {
             appearance::resolve_wallpaper_url,
             appearance::download_wallpaper,
             appearance::save_wallpaper_file,
-            aegismesh,
+            nexward,
             camera_access,
             open_camera_settings,
             open_full_disk_settings,

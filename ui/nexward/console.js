@@ -1,6 +1,6 @@
 "use strict";
-// AegisMesh console. Runs standalone (aegismesh-gui) or inside The Nex (iframe, parent IPC).
-// Every operation is a local simulation in aegismesh-core; the camera is analysed in-page as
+// NexWard console. Runs standalone (nexward-gui) or inside The Nex (iframe, parent IPC).
+// Every operation is a local simulation in nexward-core; the camera is analysed in-page as
 // per-frame brightness change only and nothing is recorded, stored or sent.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -21,7 +21,7 @@
       const nativeFetch = window.fetch.bind(window);
       window.fetch = (input, init) => {
         const url = parse(input);
-        if (url && !allowed(url)) { refuse(url); return Promise.reject(new TypeError("AegisMesh keeps everything on this device")); }
+        if (url && !allowed(url)) { refuse(url); return Promise.reject(new TypeError("NexWard keeps everything on this device")); }
         return nativeFetch(input, init);
       };
     }
@@ -36,7 +36,7 @@
     const nativeOpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function (method, input, ...rest) {
       const url = parse(input);
-      if (url && !allowed(url)) { refuse(url); throw new TypeError("AegisMesh keeps everything on this device"); }
+      if (url && !allowed(url)) { refuse(url); throw new TypeError("NexWard keeps everything on this device"); }
       return nativeOpen.call(this, method, input, ...rest);
     };
   })();
@@ -55,8 +55,8 @@
 
   async function api(op, request = {}) {
     const t = tauri();
-    if (!t) throw new Error("Open AegisMesh from The Nex or the AegisMesh desktop app to run the simulation.");
-    return t.core.invoke("aegismesh", { op, request });
+    if (!t) throw new Error("Open NexWard from The Nex or the NexWard desktop app to run the simulation.");
+    return t.core.invoke("nexward", { op, request });
   }
   // Canvas colours (match console.css), one set per theme.
   const INK_DARK = {
@@ -425,7 +425,7 @@
     $("cal-name").value = "";
     updateCalibration();
     useRhythm(entry.id);
-    toast(`Saved "${profile.name}" in AegisMesh${same ? " (replacing the old one)" : ""}. It is now the rhythm in use; run the benchmark to see how robust it is.`);
+    toast(`Saved "${profile.name}" in NexWard${same ? " (replacing the old one)" : ""}. It is now the rhythm in use; run the benchmark to see how robust it is.`);
   }
 
   function resetProfile() {
@@ -712,7 +712,7 @@
     denied: ["bad", "Camera blocked", null],
     missing: ["bad", "No camera found", "Connect a camera, then press Try again. The simulated camera and the self-test work without one."],
     busy: ["bad", "Camera busy", "Another app (a video call?) is using the camera. Close it, then press Try again."],
-    unsupported: ["bad", "No camera access in this window", "Cameras need a secure page. Open AegisMesh in The Nex app or in Chrome, Edge or Safari."],
+    unsupported: ["bad", "No camera access in this window", "Cameras need a secure page. Open NexWard in The Nex app or in Chrome, Edge or Safari."],
   };
 
   const PERMISSION_TEXT = {
@@ -1121,7 +1121,7 @@
   // Rebuilt only when the list changes; while watching, updateSignMeters() moves the meters,
   // so the buttons are never replaced under the pointer mid-click.
   function renderSignList() {
-    const B = window.AegisSigns.BUILTINS;
+    const B = window.NexWardSigns.BUILTINS;
     const testing = signs.test && signs.test.target;
     const rows = Object.entries(B).map(([key, sign]) => {
       const on = signs.enabled.includes(key);
@@ -1213,7 +1213,7 @@
       signs.lastTip = 0;
       signs.fpsFrames = 0;
       signs.fpsSince = performance.now();
-      signs.watcher = new window.AegisSigns.SignWatcher({ enabled: signs.enabled, customs: activeCustoms() });
+      signs.watcher = new window.NexWardSigns.SignWatcher({ enabled: signs.enabled, customs: activeCustoms() });
       const video = $("sign-video");
       video.srcObject = stream;
       await video.play();
@@ -1330,12 +1330,12 @@
       const m = signs.customs.find((c) => c.name === target.slice(7));
       return m ? { name: m.name, kind: m.kind } : null;
     }
-    const b = window.AegisSigns.BUILTINS[target];
+    const b = window.NexWardSigns.BUILTINS[target];
     return b ? { name: b.name, kind: b.kind } : null;
   }
 
   function freshWatcher(extra = [], alsoCustom = null) {
-    signs.watcher = new window.AegisSigns.SignWatcher({ enabled: [...new Set([...signs.enabled, ...extra])], customs: activeCustoms(alsoCustom) });
+    signs.watcher = new window.NexWardSigns.SignWatcher({ enabled: [...new Set([...signs.enabled, ...extra])], customs: activeCustoms(alsoCustom) });
   }
 
   async function startSignTest(target) {
@@ -1346,7 +1346,7 @@
     // A fresh watcher, so the cool-down of an earlier trigger cannot hide this one; the tested
     // sign counts even if it is switched off for normal watching.
     freshWatcher(target.startsWith("custom:") ? [] : [target], target.startsWith("custom:") ? target.slice(7) : null);
-    signs.test = { target, ...info, run: window.AegisSigns.makeSignTest(target, info.kind, { timeoutMs: 10000 }) };
+    signs.test = { target, ...info, run: window.NexWardSigns.makeSignTest(target, info.kind, { timeoutMs: 10000 }) };
     renderSignList();
     $("sign-test").innerHTML = `<div class="box testing"><div class="title">Testing "${esc(info.name)}"</div>
       <div class="detail">${info.kind === "move" ? "Do the movement now, about the size and speed you taught" : `Make the ${info.kind === "face" ? "expression" : "sign"} now`}, the way you would in an emergency. You have 10 seconds. This is a test: no SOS is sent.</div></div>`;
@@ -1477,7 +1477,7 @@
   }
 
   function teachingVector(frame, kind) {
-    const S = window.AegisSigns;
+    const S = window.NexWardSigns;
     if (kind === "face") return frame.face ? S.faceFeatures(S.faceScores(frame.face)) : null;
     const hand = frame.hands[0];
     return hand ? S.handFeatures(S.normalizeHand(hand.landmarks, hand.handedness, frame.aspect)) : null;
@@ -1494,7 +1494,7 @@
 
   function collectMovement(frame, now) {
     const T = signs.teaching;
-    const S = window.AegisSigns;
+    const S = window.NexWardSigns;
     if (T.phase === "move" && frame.hands[0]) T.recordings[T.round].push({ t: now, ...S.palmPoint(frame.hands[0].landmarks, frame.aspect) });
     const left = Math.max(0, Math.ceil((T.until - now) / 1000));
     if (T.phase === "ready") hud(`Get ready: do "${T.name}" in ${left}… (3 times, with a pause between)`);
@@ -1569,7 +1569,7 @@
     const T = signs.teaching;
     signs.teaching = null;
     $("teach-start").disabled = false;
-    const S = window.AegisSigns;
+    const S = window.NexWardSigns;
     const what = T.kind === "face" ? "face" : "hand";
     const unseen = T.kind === "move"
       ? (T.recordings.filter((r) => r.length >= 8).length < 2 ? "while you moved it" : null)
@@ -1611,7 +1611,7 @@
       : model.quality === "poor"
         ? "It is too close to your ordinary pose: try a more distinctive sign, or add examples."
         : model.quality === "fair" ? "Usable; adding examples from another angle makes it more reliable." : "It stands clearly apart from your ordinary pose.";
-    toast(`${verb} "${model.name}" and saved it in AegisMesh (${model.quality}). ${advice} Now testing it…`, model.quality === "poor");
+    toast(`${verb} "${model.name}" and saved it in NexWard (${model.quality}). ${advice} Now testing it…`, model.quality === "poor");
     hud(`${verb} "${model.name}". Relax, then make it again to test it…`);
     // Check it straight away, the same way an emergency would use it.
     setTimeout(() => {
@@ -2187,7 +2187,7 @@
   // One part at a time. The others stay rendered, off screen and inert, so a camera watch that
   // is running keeps getting frames while you look at another part.
   const VIEWS = ["wearable", "triggers", "camera", "mesh", "checks"];
-  const VIEW_KEY = "aegismesh.view";
+  const VIEW_KEY = "nexward.view";
 
   function showView(view, toTop) {
     if (!VIEWS.includes(view)) view = VIEWS[0];

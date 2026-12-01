@@ -1,13 +1,13 @@
 [package]
-name = "aegismesh-core"
-description = "AegisMesh: silent wearable SOS (tap rhythm, disguised framing, ephemeral crypto, mesh relay). Simulation only."
+name = "nexward-core"
+description = "NexWard: silent wearable SOS (tap rhythm, disguised framing, ephemeral crypto, mesh relay). Simulation only."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [lib]
-name = "aegismesh_core"
+name = "nexward_core"
 path = "src/lib.rs"
 
 [dependencies]

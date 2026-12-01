@@ -7,7 +7,7 @@ const REFRESH_MS = 2000;
 const CONFIRM_MS = 4000;
 const OVERVIEW_EVENTS = 5;
 const ACTIVITY_LIMIT = 1000;
-const PAGE_TITLES = { overview: "Home", activity: "Activity", startup: "Startup", aegismesh: "AegisMesh", settings: "Settings" };
+const PAGE_TITLES = { overview: "Home", activity: "Activity", startup: "Startup", nexward: "NexWard", settings: "Settings" };
 // The five tabs; two of them hold several pages, shown as a second row of buttons.
 const SUBPAGES = {
   activity: [["activity", "History"], ["quarantine", "Quarantine"]],
@@ -24,7 +24,7 @@ const PAGE_SUBS = {
   canaries: "Hidden decoys that reveal ransomware the moment they change.",
   devices: "Every computer signed in to your account.",
   look: "Theme and wallpaper.",
-  aegismesh: "Silent SOS simulation: wearables, tap rhythms, emergency signs and the relay mesh.",
+  nexward: "Silent SOS simulation: wearables, tap rhythms, emergency signs and the relay mesh.",
 };
 
 function greeting() {
@@ -1656,40 +1656,40 @@ function showPage(page) {
   $("page-sub").textContent = page === "overview" ? greeting() : PAGE_SUBS[page] || "";
   $("search-box").hidden = !SEARCH_PAGES.has(page);
   $("top-status").hidden = page === "overview"; // Home says it large
-  showAegis(page === "aegismesh");
+  showNexWard(page === "nexward");
   $("drop-overlay").dataset.use = page === "exceptions" ? "skip" : "check";
   call("drop_is_never_scan", { on: page === "exceptions" }).catch(() => {});
   if (page === "devices") document.dispatchEvent(new Event("nex-devices"));
   refresh(true);
 }
 
-// The AegisMesh console (three.js, MediaPipe) holds a lot of memory, so it loads when visited
+// The NexWard console (three.js, MediaPipe) holds a lot of memory, so it loads when visited
 // and unloads after two minutes away; a short detour keeps unsaved rhythm samples and results.
-const AEGIS_CONSOLE = "aegismesh/index.html";
-const AEGIS_UNLOAD_MS = 120000;
-let aegisUnloadTimer = null;
+const NEXWARD_CONSOLE = "nexward/index.html";
+const NEXWARD_UNLOAD_MS = 120000;
+let nexwardUnloadTimer = null;
 
-function showAegis(active) {
-  const frame = $("aegismesh-frame");
+function showNexWard(active) {
+  const frame = $("nexward-frame");
   if (!frame) return;
-  const loaded = frame.getAttribute("src") === AEGIS_CONSOLE;
-  clearTimeout(aegisUnloadTimer);
+  const loaded = frame.getAttribute("src") === NEXWARD_CONSOLE;
+  clearTimeout(nexwardUnloadTimer);
   // While its camera is on, the hidden page stays rendered (invisible, inert): a display:none
   // frame gets no video frames, which would freeze an SOS watch.
   const watching = !active && loaded && cameraInUse(frame);
-  $("page-aegismesh").classList.toggle("watching", watching);
+  $("page-nexward").classList.toggle("watching", watching);
   frame.inert = watching;
   if (active && !loaded) {
     // Ask macOS for the camera (its popup) while the console loads.
-    frame.setAttribute("src", AEGIS_CONSOLE);
+    frame.setAttribute("src", NEXWARD_CONSOLE);
     checkCamera();
   } else if (!active && loaded) {
-    aegisUnloadTimer = setTimeout(() => {
-      if (cameraInUse(frame)) return showAegis(false); // watch still on: look again later
-      $("page-aegismesh").classList.remove("watching");
+    nexwardUnloadTimer = setTimeout(() => {
+      if (cameraInUse(frame)) return showNexWard(false); // watch still on: look again later
+      $("page-nexward").classList.remove("watching");
       frame.inert = false;
       frame.setAttribute("src", "about:blank");
-    }, AEGIS_UNLOAD_MS);
+    }, NEXWARD_UNLOAD_MS);
   }
 }
 

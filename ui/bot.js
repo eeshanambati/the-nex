@@ -24,14 +24,14 @@
   const WARM_UP_EVERY_MS = 5 * 60000; // the model stays in memory 10 minutes after use
   const SETUP_EVENT = "assistant://setup";
   const CHUNK_EVENT = "assistant://chunk";
-  const PAGES = Object.freeze(["overview", "activity", "quarantine", "startup", "aegismesh", "settings", "engines", "exceptions", "canaries", "devices", "look"]);
+  const PAGES = Object.freeze(["overview", "activity", "quarantine", "startup", "nexward", "settings", "engines", "exceptions", "canaries", "devices", "look"]);
   // What a person may call each page when asking to open it.
   const PAGE_NAMES = Object.freeze({
     overview: ["home", "overview", "dashboard", "main", "main page", "start page"],
     activity: ["activity", "history", "events", "event log", "log", "logs", "activity log"],
     quarantine: ["quarantine", "quarantined files"],
     startup: ["startup", "start up", "start-up", "startup programs", "startup apps", "startup items"],
-    aegismesh: ["aegismesh", "aegis mesh", "aegis", "sos"],
+    nexward: ["nexward", "aegismesh", "aegis mesh", "aegis", "sos"],
     settings: ["settings", "setting", "preferences", "options", "general settings", "nex settings", "the nex settings"],
     engines: ["protection", "engines", "protection settings", "checks"],
     exceptions: ["exceptions", "never scan", "never scan list", "allowed files", "always allowed files", "trusted folders"],
@@ -478,7 +478,7 @@
   }
 
   const SCAN = { parts: ["I can't run a scan myself. Quick Scan is a button at the top right of the Home page, and you press it there.", "Open the Home page?"], buttons: [go("Open Home", "overview")] };
-  const NAV_LABEL = { overview: "Home", activity: "Activity", quarantine: "Quarantine", startup: "Startup", aegismesh: "AegisMesh", settings: "Settings", engines: "Protection", exceptions: "Exceptions", canaries: "Decoy files", devices: "Computers", look: "Look" };
+  const NAV_LABEL = { overview: "Home", activity: "Activity", quarantine: "Quarantine", startup: "Startup", nexward: "NexWard", settings: "Settings", engines: "Protection", exceptions: "Exceptions", canaries: "Decoy files", devices: "Computers", look: "Look" };
 
   /* sprint F5: actions ask first. The only buttons that can do anything: one of these kinds,
      rebuilt here with a plain sentence of what it does. Anything else is dropped, so text the

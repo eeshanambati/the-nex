@@ -139,6 +139,6 @@ pub fn handle(op: &str, args: &Value) -> Result<Value, String> {
             let req: FormRequest = parse(args)?;
             to_json(&scenario::frame_preview(req.form))
         }
-        other => Err(format!("unknown AegisMesh operation: {other}")),
+        other => Err(format!("unknown NexWard operation: {other}")),
     }
 }

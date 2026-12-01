@@ -1,16 +1,16 @@
 [package]
-name = "aegismesh-sim"
-description = "AegisMesh simulation harness: silent tap-to-relay delivery and memory wipe, all in memory"
+name = "nexward-sim"
+description = "NexWard simulation harness: silent tap-to-relay delivery and memory wipe, all in memory"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "aegismesh-sim"
+name = "nexward-sim"
 path = "src/main.rs"
 
 [dependencies]
-aegismesh-core.workspace = true
+nexward-core.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

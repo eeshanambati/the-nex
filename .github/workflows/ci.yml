@@ -82,7 +82,7 @@ jobs:
           python scripts/check_ignored_tests.py
           if ($LASTEXITCODE -ne 0) { throw "a Rust test is skipped (#[ignore]) without a reason" }
 
-      # On-device hand/face models for AegisMesh's emergency signs: pinned, SHA-256 verified,
+      # On-device hand/face models for NexWard's emergency signs: pinned, SHA-256 verified,
       # embedded into the apps at build time.
       - name: Fetch the vision runtime and test the sign recogniser
         run: |
@@ -176,10 +176,10 @@ jobs:
           python -m pip install --disable-pip-version-check pefile
           python scripts/check_feature_parity.py --binary target\release\the-nex.exe --extra target\release\the-nex.exe --extra target\release\the-nex-gui.exe --extra target\TheNexSetup.exe
 
-      # Every AegisMesh scenario for every form factor, in a sandbox that must stay empty.
-      - name: AegisMesh simulation verification
+      # Every NexWard scenario for every form factor, in a sandbox that must stay empty.
+      - name: NexWard simulation verification
         if: ${{ !cancelled() && steps.release.outcome == 'success' }}
-        run: python scripts/verify_aegismesh.py --skip-build --skip-tests
+        run: python scripts/verify_nexward.py --skip-build --skip-tests
 
       # Installs for real on the runner (silent), checks the service is up, then uninstalls.
       - name: Installer smoke test (install, verify, uninstall)
@@ -261,10 +261,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         with:
-          name: aegismesh-windows-x64
+          name: nexward-windows-x64
           path: |
-            target/release/aegismesh-sim.exe
-            target/release/aegismesh-gui.exe
+            target/release/nexward-sim.exe
+            target/release/nexward-gui.exe
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
@@ -363,11 +363,11 @@ jobs:
         if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
         run: python scripts/ci_run.py python scripts/verify_thenex.py --skip-build
 
-      - name: AegisMesh simulation verification
+      - name: NexWard simulation verification
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: |
-          cargo build --release -p aegismesh-sim --locked
-          python scripts/verify_aegismesh.py --skip-build --skip-tests
+          cargo build --release -p nexward-sim --locked
+          python scripts/verify_nexward.py --skip-build --skip-tests
 
       # The Mach-O side is trained on synthetic profiles only, so this run on real macOS
       # programs is its reality check (no pefile parity on macOS: there are no PE files here).

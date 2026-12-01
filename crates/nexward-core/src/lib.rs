@@ -1,4 +1,4 @@
-//! AegisMesh: a silent SOS for everyday wearables (ring, bracelet, clothing tag).
+//! NexWard: a silent SOS for everyday wearables (ring, bracelet, clothing tag).
 //!
 //! Everything here is a local simulation: radios, relays, the responder and the GNSS fix are
 //! in-memory models. Nothing contacts an emergency service, a network or a real device.

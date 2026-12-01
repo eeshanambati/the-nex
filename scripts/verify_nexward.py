@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""AegisMesh verifier: build, test, run every simulation scenario, prove nothing is persisted.
+"""NexWard verifier: build, test, run every simulation scenario, prove nothing is persisted.
 
-    python scripts/verify_aegismesh.py [--skip-build] [--skip-tests]
+    python scripts/verify_nexward.py [--skip-build] [--skip-tests]
 
 The simulator runs once per form factor inside a throwaway sandbox whose working directory,
 HOME, TEMP and app-data folders all point into it; afterwards the sandbox must contain no
@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXE = ROOT / "target" / "release" / ("aegismesh-sim.exe" if os.name == "nt" else "aegismesh-sim")
+EXE = ROOT / "target" / "release" / ("nexward-sim.exe" if os.name == "nt" else "nexward-sim")
 SCENARIOS = ["simulate-tap", "simulate-mesh", "verify-zeroization", "privacy-audit", "benchmark"]
 FORMS = ["ring", "bracelet", "clothing-tag"]
 
@@ -106,11 +106,11 @@ def main():
         record("cargo test --workspace", proc.returncode == 0, f"{passed} tests passed" if proc.returncode == 0 else tail(proc))
 
     if EXE.is_file():
-        with tempfile.TemporaryDirectory(prefix="aegismesh-verify-") as sandbox:
+        with tempfile.TemporaryDirectory(prefix="nexward-verify-") as sandbox:
             check_scenarios(Path(sandbox))
 
     width = max(len(name) for name, _, _ in results)
-    print("AegisMesh verification")
+    print("NexWard verification")
     for name, ok, detail in results:
         print(f"  [{'PASS' if ok else 'FAIL'}] {name:<{width}}  {detail}")
     failed = [name for name, ok, _ in results if not ok]

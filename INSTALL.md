@@ -58,7 +58,7 @@ then drag TheNex.app to the Trash.
   you instead.
 - If you write code, trust your project folders in **Settings → Exceptions → Trusted work
   folders**: The Nex then reports what it finds there but never stops, moves or deletes it.
-- The **AegisMesh** page is a simulation: it never contacts anyone. Its camera watch asks for
+- The **NexWard** page is a simulation: it never contacts anyone. Its camera watch asks for
   camera access the first time; video stays on your device.
 - Quarantined files can be restored from the **Quarantine** page.
 - Your wallpaper and theme are under **Settings → Appearance & Wallpaper**.

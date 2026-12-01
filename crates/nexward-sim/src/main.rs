@@ -1,10 +1,10 @@
-use aegismesh_core::device::FormFactor;
-use aegismesh_core::scenario::{self, MeshConfig};
+use nexward_core::device::FormFactor;
+use nexward_core::scenario::{self, MeshConfig};
 use serde_json::{json, Value};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-Usage: aegismesh-sim [SCENARIOS] [OPTIONS]
+Usage: nexward-sim [SCENARIOS] [OPTIONS]
 
 Scenarios (all of them when none is given):
   --simulate-tap         recognise the secret tap rhythm; reject walking, typing and fidgeting

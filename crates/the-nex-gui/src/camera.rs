@@ -1,4 +1,4 @@
-//! macOS camera permission (TCC). The AegisMesh page uses the camera through the web view,
+//! macOS camera permission (TCC). The NexWard page uses the camera through the web view,
 //! which can only see "denied"; asking AVFoundation first shows the system popup and tells
 //! the UI whether to offer the Settings shortcut.
 

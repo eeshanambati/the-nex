@@ -82,7 +82,7 @@ impl SessionKey {
 
     /// Short public fingerprint for display; reveals nothing usable about the key.
     pub fn fingerprint(&self) -> String {
-        let digest = self.sub_key(b"aegismesh/fingerprint");
+        let digest = self.sub_key(b"nexward/fingerprint");
         digest[..4].iter().map(|b| format!("{b:02x}")).collect()
     }
 }
@@ -108,7 +108,7 @@ impl KeyRatchet {
     pub fn from_pairing_secret(secret: &[u8; KEY_LEN]) -> Self {
         Self {
             current: SessionKey {
-                bytes: sha256(&[b"aegismesh/epoch0".as_slice(), secret.as_slice()]),
+                bytes: sha256(&[b"nexward/epoch0".as_slice(), secret.as_slice()]),
                 epoch: 0,
             },
         }
@@ -124,10 +124,7 @@ impl KeyRatchet {
 
     pub fn advance(&mut self) {
         let next = SessionKey {
-            bytes: sha256(&[
-                b"aegismesh/ratchet".as_slice(),
-                self.current.bytes.as_slice(),
-            ]),
+            bytes: sha256(&[b"nexward/ratchet".as_slice(), self.current.bytes.as_slice()]),
             epoch: self.current.epoch + 1,
         };
         // Assigning drops (and so zeroizes) the previous key.
@@ -146,7 +143,7 @@ fn keystream_xor(key: &[u8; 32], nonce: &[u8; NONCE_LEN], data: &mut [u8]) {
     for (counter, chunk) in data.chunks_mut(32).enumerate() {
         let counter = (counter as u64).to_le_bytes();
         let mut block = sha256(&[
-            b"aegismesh/ctr".as_slice(),
+            b"nexward/ctr".as_slice(),
             key.as_slice(),
             nonce.as_slice(),
             counter.as_slice(),
@@ -159,7 +156,7 @@ fn keystream_xor(key: &[u8; 32], nonce: &[u8; NONCE_LEN], data: &mut [u8]) {
 }
 
 fn tag_for(key: &SessionKey, nonce: &[u8; NONCE_LEN], ciphertext: &[u8]) -> [u8; TAG_LEN] {
-    let mac = key.sub_key(b"aegismesh/mac");
+    let mac = key.sub_key(b"nexward/mac");
     let full = hmac_sha256(mac.as_slice(), &[nonce.as_slice(), ciphertext]);
     let mut tag = [0u8; TAG_LEN];
     tag.copy_from_slice(&full[..TAG_LEN]);
@@ -168,7 +165,7 @@ fn tag_for(key: &SessionKey, nonce: &[u8; NONCE_LEN], ciphertext: &[u8]) -> [u8;
 
 pub fn seal(key: &SessionKey, plaintext: &[u8]) -> SealedBox {
     let nonce = random_bytes::<NONCE_LEN>();
-    let enc = key.sub_key(b"aegismesh/enc");
+    let enc = key.sub_key(b"nexward/enc");
     let mut ciphertext = plaintext.to_vec();
     keystream_xor(&enc, &nonce, &mut ciphertext);
     let tag = tag_for(key, &nonce, &ciphertext);
@@ -185,7 +182,7 @@ pub fn open(key: &SessionKey, sealed: &SealedBox) -> Option<Zeroizing<Vec<u8>>> 
     if !ct_eq(&expected, &sealed.tag) {
         return None;
     }
-    let enc = key.sub_key(b"aegismesh/enc");
+    let enc = key.sub_key(b"nexward/enc");
     let mut plaintext = Zeroizing::new(sealed.ciphertext.clone());
     keystream_xor(&enc, &sealed.nonce, &mut plaintext);
     Some(plaintext)
@@ -193,7 +190,7 @@ pub fn open(key: &SessionKey, sealed: &SealedBox) -> Option<Zeroizing<Vec<u8>>> 
 
 /// One-time token for distress `counter` in this epoch; the responder accepts each once.
 pub fn distress_token(key: &SessionKey, counter: u16) -> [u8; TOKEN_LEN] {
-    let mac = key.sub_key(b"aegismesh/token");
+    let mac = key.sub_key(b"nexward/token");
     let counter = counter.to_le_bytes();
     let full = hmac_sha256(mac.as_slice(), &[b"sos".as_slice(), counter.as_slice()]);
     let mut token = [0u8; TOKEN_LEN];

@@ -84,7 +84,7 @@ no line says "works here". Instead:
 | Page | Controls | Status |
 |---|---|---|
 | Sign-in | email, password, Sign in, Create account | CI (Node tests), PC (round 1: page seen) |
-| Top bar | Home, Activity, Startup, AegisMesh, Settings tabs; search; light/dark; Sign out | code |
+| Top bar | Home, Activity, Startup, NexWard, Settings tabs; search; light/dark; Sign out | code |
 | Home (Overview) | Full Scan, Quick Scan (Cancel, View activity, Close), file-check card (Dismiss), setup hint, recent detections, "What is switched on", Dry run switch, "View all" | code; dashboard pages not seen in round 1 |
 | Activity | filters by type and day, open an event, Always allow from an event | code |
 | Quarantine | per file: Restore, Delete, Restore and always allow | code |
@@ -94,7 +94,7 @@ no line says "works here". Instead:
 | Settings | Setup checklist; background service Install/Uninstall; Always open as administrator (Windows); scheduled scan Off/Daily/Weekly; summary report (7/30 days, include folder names, Save); report a problem (opens website form); watched folders; where things are kept; privacy link; always-allowed list; never-scan list (path, Add, Remove) | code; admin switch PC (round 1) |
 | Look | wallpaper URL or file, dim, blur, opacity, reset | code |
 | Devices | computers on the account; Quick Scan or decoy check on another one | code, Node tests |
-| AegisMesh | wearable SOS simulation (see 12) | CI (simulation checks) |
+| NexWard | wearable SOS simulation (see 12) | CI (simulation checks) |
 | Help assistant "Nex" | chat panel, read-only, answers from the app's data | Node tests (`test_bot.js`) |
 
 ## 6. Command line (`the-nex`)
@@ -163,7 +163,7 @@ checklist. Status: Node tests for each (`test_bot`, `test_summary`, `test_report
 
 ## 12. Not security features
 
-- **AegisMesh**: a simulated silent-SOS wearable (ring, bracelet, tag), tap rhythms, hand signs,
+- **NexWard**: a simulated silent-SOS wearable (ring, bracelet, tag), tap rhythms, hand signs,
   camera on-device, relay-mesh simulation. Never contacts anyone. CI (simulation checks), Node tests.
 - **Website** (`web/`): landing, privacy, terms, report form (Vercel).
 - **Appearance**: wallpaper and glass effects.
@@ -205,7 +205,7 @@ place; what was missing is listed here.
   from HKCU Run `TheNexTray` (the notifier from HKLM Run `TheNexNotifier`).
 - **macOS menu bar:** status and last-scan lines (15 s), Open, Quick Scan, Full Scan, Activity,
   Quarantine, Settings, Quit; closing the window keeps the app in the menu bar; `thenex://` opens it.
-- **App pages:** five tabs (Home, Activity, Startup, AegisMesh, Settings). Activity has History
+- **App pages:** five tabs (Home, Activity, Startup, NexWard, Settings). Activity has History
   (severity tiles, search, a 7-day chart and by-type list, Report as safe, Always allow) and
   Quarantine. Settings has General, Protection, Exceptions (trusted work folders, always-allowed
   files, never-scan places), Decoy files, Computers (rename this one, remove another; remote

@@ -1,18 +1,18 @@
-//! AegisMesh suite: tap recognition, disguise, mesh relay, zeroization and anti-spyware
+//! NexWard suite: tap recognition, disguise, mesh relay, zeroization and anti-spyware
 //! invariants, all against in-memory simulations.
 
-use aegismesh_core::camera_taps::{self, MotionSample, OnsetConfig};
-use aegismesh_core::console;
-use aegismesh_core::device::{ExternalQuery, FormFactor, QueryResponse, SimulatedGnss, Wearable};
-use aegismesh_core::disguise::{
+use nexward_core::camera_taps::{self, MotionSample, OnsetConfig};
+use nexward_core::console;
+use nexward_core::device::{ExternalQuery, FormFactor, QueryResponse, SimulatedGnss, Wearable};
+use nexward_core::disguise::{
     self, Decoded, Telemetry, EXTENSION_LEN, FRAME_LEN, HEADER_LEN, PLAINTEXT_LEN,
 };
-use aegismesh_core::ephemeral_crypto::{self, DispatchBuffers, KeyRatchet, LocationFix, KEY_LEN};
-use aegismesh_core::mesh_relay::{
+use nexward_core::ephemeral_crypto::{self, DispatchBuffers, KeyRatchet, LocationFix, KEY_LEN};
+use nexward_core::mesh_relay::{
     Delivery, Link, MeshEnvelope, MeshSim, RelayDecision, RelayNode, ResponderSink,
 };
-use aegismesh_core::scenario::{self, MeshConfig, SplitMix64};
-use aegismesh_core::tap_classifier::{self, RhythmProfile};
+use nexward_core::scenario::{self, MeshConfig, SplitMix64};
+use nexward_core::tap_classifier::{self, RhythmProfile};
 use serde_json::{json, Value};
 
 const SEED: u64 = 0xAE61_5EED;

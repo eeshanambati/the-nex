@@ -1,4 +1,4 @@
-// AegisMesh wearable viewer: the ring, bracelet and clothing tag as real-time 3D models.
+// NexWard wearable viewer: the ring, bracelet and clothing tag as real-time 3D models.
 // The models come from scripts/models/build_wearables.py (Blender). Each carries three LED dots
 // named Sensor_0..Sensor_2 that light up as taps arrive. Everything is local: the models are
 // files in this folder and three.js is vendored under vendor/three.
